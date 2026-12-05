@@ -2,7 +2,7 @@
   "name": "vscode-commit-bot",
   "displayName": "Commit Bot",
   "description": "Generate commit messages from staged and unstaged changes to tracked files using a local AI CLI.",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "publisher": "leonwgc",
   "private": true,
   "engines": { "vscode": "^1.85.0" },
@@ -58,7 +58,7 @@
         },
         "commitBot.instructions": {
           "type": "string",
-          "default": "Write commit messages in English.\nUse Conventional Commits: type(scope): imperative summary.\nThe scope is optional. Add ! before the colon only for a breaking change.\nKeep the subject within 72 characters, start the summary with a lowercase verb, and omit the trailing period.",
+          "default": "Write in English. Start the summary with a lowercase imperative verb and omit the trailing period. Aim for 50 characters or fewer for the entire subject. Use up to 72 when needed for clarity.",
           "description": "Language and style instructions for the generated commit message."
         },
         "commitBot.maxDiffLines": {

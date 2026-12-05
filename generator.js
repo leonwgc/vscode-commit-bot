@@ -43,7 +43,8 @@ function makePrompt(diff, config) {
   const lineLimit = config.maxDiffLines || lines.length;
   const truncated = raw.length > byteLimit || lines.length > lineLimit;
   return [
-    'Write one Conventional Commit subject summarizing the staged and unstaged changes to tracked files. Use type(scope): summary. The scope is optional. Use ! before the colon only for breaking changes.',
+    'Write one Conventional Commit subject for the tracked changes below. Use type(scope): summary. Include a scope only when it helps identify the affected area. Use ! before the colon only for breaking changes.',
+    'Name the main change in plain words. Use a specific verb and object, and keep any detail needed to understand the change. Omit file inventories, incidental edits, and filler such as "update the logic to".',
     'Choose the type that best describes the main purpose of the changes:\n' +
       Object.entries(commitTypes).map(([type, purpose]) => type + ': ' + purpose).join('\n'),
     config.instructions,

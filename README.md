@@ -6,7 +6,7 @@ To stop generation, select **Cancel** in the progress notification. If the track
 
 ## Commit conventions
 
-The default instructions request a single English subject, such as `feat(order): add quantity lookup by product`. Keep it within 72 characters, start the summary with a lowercase imperative verb, and omit the trailing period. The scope is optional. Add `!` before the colon only for a breaking change.
+Write one English subject that names the main change, such as `feat: include unstaged changes` or `fix: preserve edited commit messages`. Start the summary with a lowercase imperative verb and omit the trailing period. The default target is 50 characters or fewer for the whole subject, with up to 72 when needed for clarity. Add a scope when it identifies the affected area, and use `!` before the colon only for a breaking change.
 
 Choose the type that describes the main purpose of the changes. If the CLI returns an unsupported type or an invalid header, Commit Bot reports the error and preserves the current message.
 
@@ -25,7 +25,7 @@ Choose the type that describes the main purpose of the changes. If the CLI retur
 
 ## Installation
 
-In the VS Code Extensions view, open the **…** menu, choose **Install from VSIX…**, and select `vscode-commit-bot-0.1.4.vsix`. To build the package locally, run the following command from the repository root.
+In the VS Code Extensions view, open the **…** menu, choose **Install from VSIX…**, and select `vscode-commit-bot-0.1.5.vsix`. To build the package locally, run the following command from the repository root.
 
 ```sh
 npx --yes --package=@vscode/vsce@3 vsce package --no-dependencies --allow-missing-repository --skip-license
