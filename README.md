@@ -1,14 +1,14 @@
 # Commit Bot
 
-Choose Commit Bot from the commit message box menu or run **Commit Bot: Generate Commit Message with Commit Bot** from the Command Palette. Commit Bot sends the repository’s staged and unstaged changes to your local CLI and fills in the commit message box. New files are included once Git tracks them. You can edit the result before committing.
+Choose Commit Bot from the commit message box menu or run **Commit Bot: Generate Commit Message with Commit Bot** from the Command Palette. If anything is staged, Commit Bot sends only the staged changes to your local CLI. Otherwise it uses unstaged edits and untracked files, respecting Git’s ignore rules. New text files contribute their names and a preview within the diff budget. Binary files and symbolic links contribute their names. You can edit the generated subject before committing.
 
-To stop generation, select **Cancel** in the progress notification. If the tracked changes or the text in the commit message box changes during generation, Commit Bot keeps your current text and asks you to generate a new message.
+To stop generation, select **Cancel** in the progress notification. If the selected diff or the text in the commit message box changes during generation, Commit Bot keeps your current text and asks you to generate a new message.
 
 ### Choose a generator in the commit message box
 
 The input-box menu uses the VS Code proposal `contribSourceControlInputBoxMenu`. On a build that supports it, run **Preferences: Configure Runtime Arguments** and add `"leonwgc.vscode-commit-bot"` to the `"enable-proposed-api"` array. If the key is absent, add `"enable-proposed-api": ["leonwgc.vscode-commit-bot"]`. Fully quit and reopen VS Code.
 
-With tracked changes present, open the arrow beside the commit message box and choose **Generate Commit Message with Commit Bot**. VS Code remembers the last action you use. To switch back, choose the original **Generate Commit Message** action (✨) from the same menu. The Command Palette also works when the proposal is disabled.
+With changes present, open the arrow beside the commit message box and choose **Generate Commit Message with Commit Bot**. VS Code remembers the last action you use. To switch back, choose the original **Generate Commit Message** action (✨) from the same menu. The Command Palette also works when the proposal is disabled.
 
 ## Commit conventions
 
@@ -31,7 +31,7 @@ Choose the type that describes the main purpose of the changes. If the CLI retur
 
 ## Installation
 
-In the VS Code Extensions view, open the **…** menu, choose **Install from VSIX…**, and select `vscode-commit-bot-0.1.7.vsix`. To build the package locally, run the following command from the repository root.
+In the VS Code Extensions view, open the **…** menu, choose **Install from VSIX…**, and select `vscode-commit-bot-0.1.9.vsix`. To build the package locally, run the following command from the repository root.
 
 ```sh
 npx --yes --package=@vscode/vsce@3 vsce package --no-dependencies --allow-missing-repository --skip-license

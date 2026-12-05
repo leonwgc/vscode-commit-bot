@@ -1,10 +1,9 @@
 const vscode = require('vscode');
 const path = require('node:path');
 const { generateMessage } = require('./generator');
+const { readChanges } = require('./changes');
 
-async function chooseRepository(source) {
-  const git = await vscode.extensions.getExtension('vscode.git').activate();
-  const api = git.getAPI(1);
+async function chooseRepository(api, source) {
   if (!api.repositories.length) {
     vscode.window.showInformationMessage('Open a Git repository in VS Code to generate a commit message.');
     return;
@@ -21,14 +20,6 @@ async function chooseRepository(source) {
   return choice?.repository;
 }
 
-async function readTrackedChanges(repository) {
-  const [staged, unstaged] = await Promise.all([repository.diff(true), repository.diff(false)]);
-  return [
-    staged && 'Staged changes:\n' + staged,
-    unstaged && 'Unstaged changes:\n' + unstaged
-  ].filter(Boolean).join('\n');
-}
-
 function activate(context) {
   const pending = new Map();
   context.subscriptions.push({ dispose() {
@@ -36,7 +27,9 @@ function activate(context) {
   } });
   context.subscriptions.push(vscode.commands.registerCommand('commitBot.generate', async (source, _groups, inputToken) => {
     try {
-      const repository = await chooseRepository(source);
+      const git = await vscode.extensions.getExtension('vscode.git').activate();
+      const api = git.getAPI(1);
+      const repository = await chooseRepository(api, source);
       if (!repository || inputToken?.isCancellationRequested) return;
       const key = repository.rootUri.toString();
       if (pending.has(key)) {
@@ -55,14 +48,14 @@ function activate(context) {
           const cancellation = token.onCancellationRequested(() => request.abort());
           try {
             const original = repository.inputBox.value;
-            const diff = await readTrackedChanges(repository);
+            const changes = await readChanges(repository, api.git.path, request.signal);
             if (request.signal.aborted) return;
-            if (!diff.trim()) {
-              vscode.window.showInformationMessage('No tracked files have changed in this repository.');
+            if (!changes.diff) {
+              vscode.window.showInformationMessage('No changes found in this repository.');
               return;
             }
             const settings = vscode.workspace.getConfiguration('commitBot', repository.rootUri);
-            const message = await generateMessage(diff, {
+            const message = await generateMessage(changes.diff, {
               provider: settings.get('provider'),
               command: settings.get('command').trim(),
               customArgs: settings.get('customArgs'),
@@ -71,10 +64,10 @@ function activate(context) {
               maxDiffLines: settings.get('maxDiffLines')
             }, request.signal);
             if (request.signal.aborted) return;
-            const currentDiff = await readTrackedChanges(repository);
+            const current = await readChanges(repository, api.git.path, request.signal);
             if (request.signal.aborted) return;
-            if (diff !== currentDiff || repository.inputBox.value !== original) {
-              vscode.window.showInformationMessage('The tracked changes or commit message changed during generation. Generate a new message to try again.');
+            if (changes.diff !== current.diff || changes.revision !== current.revision || repository.inputBox.value !== original) {
+              vscode.window.showInformationMessage('The changes or commit message changed during generation. Generate a new message to try again.');
               return;
             }
             repository.inputBox.value = message;

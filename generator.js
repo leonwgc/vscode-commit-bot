@@ -3,6 +3,7 @@ const { existsSync } = require('node:fs');
 const { mkdtemp, rm } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
+const { diffByteLimit } = require('./changes');
 
 const commitTypes = {
   feat: 'add a feature',
@@ -36,14 +37,13 @@ function cliInvocation(config) {
 
 function makePrompt(diff, config) {
   const raw = Buffer.from(diff);
-  const byteLimit = 48 * 1024;
   // Decode only complete UTF-8 characters at the cutoff.
-  const prefix = new TextDecoder().decode(raw.subarray(0, byteLimit), { stream: raw.length > byteLimit });
+  const prefix = new TextDecoder().decode(raw.subarray(0, diffByteLimit), { stream: raw.length > diffByteLimit });
   const lines = prefix.split('\n');
   const lineLimit = config.maxDiffLines || lines.length;
-  const truncated = raw.length > byteLimit || lines.length > lineLimit;
+  const truncated = raw.length > diffByteLimit || lines.length > lineLimit;
   return [
-    'Write one Conventional Commit subject for the tracked changes below. Use type(scope): summary. Include a scope only when it helps identify the affected area. Use ! before the colon only for breaking changes.',
+    'Write one Conventional Commit subject for the changes below. Use type(scope): summary. Include a scope only when it helps identify the affected area. Use ! before the colon only for breaking changes.',
     'Name the main change in plain words. Use a specific verb and object, and keep any detail needed to understand the change. Omit file inventories, incidental edits, and filler such as "update the logic to".',
     'Choose the type that best describes the main purpose of the changes:\n' +
       Object.entries(commitTypes).map(([type, purpose]) => type + ': ' + purpose).join('\n'),

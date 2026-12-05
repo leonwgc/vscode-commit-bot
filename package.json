@@ -1,8 +1,8 @@
 {
   "name": "vscode-commit-bot",
   "displayName": "Commit Bot",
-  "description": "Generate commit messages from staged and unstaged changes to tracked files using a local AI CLI.",
-  "version": "0.1.7",
+  "description": "Generate commit messages with a local AI CLI using staged changes, or unstaged edits and new files when nothing is staged.",
+  "version": "0.1.9",
   "publisher": "leonwgc",
   "private": true,
   "engines": { "vscode": "^1.85.0" },
@@ -65,7 +65,7 @@
           "type": "integer",
           "minimum": 0,
           "default": 300,
-          "description": "Maximum number of diff lines to send across staged and unstaged changes. Set to 0 to use only the 48 KiB size limit."
+          "description": "Maximum number of lines to send from the selected diff. Set to 0 to use only the 48 KiB size limit."
         }
       }
     }
