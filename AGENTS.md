@@ -1,10 +1,24 @@
-# Commit Bot 开发指引
+# Commit Bot development guide
 
-- Use English for user-facing communication, extension UI text, and documentation.
-- 在现有 checkout 和分支上开发。编辑前检查 `git status --short --branch`，保留工作区已有改动。仅在用户明确要求时提交、推送或发布。
-- 扩展使用 CommonJS。[package.json](package.json) 注册命令、SCM 菜单和设置。改动配置项时同步检查 [extension.js](extension.js) 中读取该项的调用方。
-- [changes.js](changes.js) 优先读取暂存差异，暂存区为空时读取未暂存差异和 Git 未忽略的新文件。[extension.js](extension.js) 回填前按同一规则复查改动并核对提交框原值。
-- [generator.js](generator.js) 负责构造提示、调用本机 CLI 和校验输出。各提供方共用提交类型表和标题校验。通过标准输入传递 diff，并保留大小限制。
-- 仓库提交标题遵循 [README 的提交规范](README.md#commit-conventions)。使用英文祈使句，按改动的主要目的选择类型。
-- 修改 JavaScript 后，从仓库根目录运行 `node --check extension.js` 和 `node --check generator.js`。按任务要求运行测试。需要生成可安装的 VSIX 时，使用 [README 的打包命令](README.md#installation)。
-- 每次成功生成新 VSIX 后，立即运行 `code --install-extension "<新包路径>" --force` 安装到本机 VS Code。用 `code --list-extensions --show-versions` 确认 `leonwgc.vscode-commit-bot` 的已安装版本与新包一致。
+Use Chinese in chat with the user. Write extension UI text, user documentation, and commit subjects in English. Follow the [commit conventions](README.md#commit-conventions) when asked to commit.
+
+Work in the existing checkout on its current branch. Check `git status --short --branch` before editing and preserve existing work. Commit, push, or publish only when the user requests it.
+
+## Implementation
+
+- [package.json](package.json) declares the CommonJS entry point, settings, and `commitBot.generate` command. The robot belongs in `scm/inputBox`. Keep the Command Palette entry available when the proposed menu API is disabled, and preserve the original generator as a separate choice.
+- [changes.js](changes.js) selects the [changes to summarize](README.md#generate-a-commit-message). Return early for a staged diff, including partial staging. In the fallback path, use the Git executable supplied by VS Code and respect Git’s standard ignore rules. Bound new-file previews and skip symlink targets.
+- [extension.js](extension.js) selects the repository and handles cancellation. Allow one pending request per repository. Before writing to the input box, recheck the diff, untracked-file revision, and original input text.
+- [generator.js](generator.js) passes the prompt to the selected CLI on standard input. Keep the byte and line limits, cancellation, and single-line header validation common to all providers. Update the README when changing supported types or settings.
+
+## Verification and packaging
+
+After JavaScript changes, run these syntax checks from the repository root. Run tests when the task calls for them.
+
+```sh
+node --check extension.js
+node --check changes.js
+node --check generator.js
+```
+
+For documentation changes, check relative links, referenced commands, and `git diff --check`. When packaging, use the [README build command](README.md#installation). Install each newly built VSIX with `code --install-extension "<path-to-new-vsix>" --force`, then run `code --list-extensions --show-versions` and verify that `leonwgc.vscode-commit-bot` matches the package version.

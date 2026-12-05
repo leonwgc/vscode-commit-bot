@@ -1,8 +1,20 @@
 # Commit Bot
 
-Choose Commit Bot from the commit message box menu or run **Commit Bot: Generate Commit Message with Commit Bot** from the Command Palette. If anything is staged, Commit Bot sends only the staged changes to your local CLI. Otherwise it uses unstaged edits and untracked files, respecting Git’s ignore rules. New text files contribute their names and a preview within the diff budget. Binary files and symbolic links contribute their names. You can edit the generated subject before committing.
+Generate Conventional Commit messages in VS Code using Codex, Claude, or a custom CLI.
 
-To stop generation, select **Cancel** in the progress notification. If the selected diff or the text in the commit message box changes during generation, Commit Bot keeps your current text and asks you to generate a new message.
+## Generate a commit message
+
+Open a Git repository in a trusted workspace and run **Commit Bot: Generate Commit Message with Commit Bot** from the Command Palette. If several repositories are open, choose the one you want. Review the generated subject in the commit message box, edit it if needed, then commit when ready.
+
+| Repository state | What Commit Bot summarizes |
+| --- | --- |
+| Any changes are staged | Only the staged diff. For a partially staged file, this includes only the staged hunks. |
+| Nothing is staged | Unstaged changes to tracked files and new, untracked files that Git’s ignore rules allow. This also works when every change is a new file. |
+| No eligible changes | Commit Bot shows a notification and skips the CLI call. |
+
+For example, if you stage a bug fix and leave a new `notes.md` untracked, the subject describes the fix. If you unstage the fix, both changes are eligible. For new files, Commit Bot lists paths and includes UTF-8 text previews within the diff limits. Binary files and symbolic links contribute their paths only.
+
+Select **Cancel** in the progress notification to stop generation. Before filling the box, Commit Bot checks the selected changes and the current message again. If either changed, it keeps your text and asks you to generate a fresh subject.
 
 ### Choose a generator in the commit message box
 
