@@ -1,28 +1,45 @@
-# Commit Bot · 提交信息助手
+# Commit Bot
 
-在 VS Code 的「源代码管理」中暂存要提交的文件，点击仓库标题栏上的机器人图标。扩展会读取该仓库的暂存差异，调用本机 Codex CLI，并把生成的一行标题填入 Git 提交框。你可以编辑标题，再点击提交。也可以从命令面板运行 **Commit Bot: 生成提交信息**。
+Click the robot icon in the Source Control toolbar or run **Commit Bot: Generate Commit Message** from the Command Palette. Commit Bot sends the repository’s staged and unstaged changes to your local CLI and fills in the commit message box. New files are included once Git tracks them. You can edit the result before committing.
 
-默认生成英文 Conventional Commit 标题，例如 `feat(order): add quantity lookup by product`。整行最多 72 个字符，摘要以小写祈使动词开头，末尾不加句号。scope 可省略，只有破坏性变更才在冒号前加 `!`。
+To stop generation, select **Cancel** in the progress notification. If the tracked changes or the text in the commit message box changes during generation, Commit Bot keeps your current text and asks you to generate a new message.
 
-生成期间可以在进度通知中取消。如果暂存内容或输入框在生成期间发生变化，扩展会提示重新生成。
+## Commit conventions
 
-## 安装
+The default instructions request a single English subject, such as `feat(order): add quantity lookup by product`. Keep it within 72 characters, start the summary with a lowercase imperative verb, and omit the trailing period. The scope is optional. Add `!` before the colon only for a breaking change.
 
-从 VS Code 扩展视图右上角的菜单选择 **Install from VSIX…**，打开本目录下的 `vscode-commit-bot-0.1.1.vsix`。从本目录重新打包可运行：
+Choose the type that describes the main purpose of the changes. If the CLI returns an unsupported type or an invalid header, Commit Bot reports the error and preserves the current message.
+
+| Type | Purpose |
+| --- | --- |
+| `feat` | Add a feature |
+| `fix` | Fix a bug |
+| `docs` | Update documentation only |
+| `refactor` | Restructure code while preserving its behavior |
+| `perf` | Improve performance |
+| `test` | Add or update tests |
+| `build` | Change the build, packaging, or dependencies |
+| `ci` | Update continuous integration workflows or scripts |
+| `chore` | Perform other routine maintenance |
+| `style` | Change code formatting only, such as indentation or spacing |
+
+## Installation
+
+In the VS Code Extensions view, open the **…** menu, choose **Install from VSIX…**, and select `vscode-commit-bot-0.1.4.vsix`. To build the package locally, run the following command from the repository root.
 
 ```sh
 npx --yes --package=@vscode/vsce@3 vsce package --no-dependencies --allow-missing-repository --skip-license
 ```
 
-## CLI 设置
+## CLI settings
 
-默认使用 Codex CLI 当前的登录身份。希望使用 ChatGPT 套餐额度时，先用该 CLI 执行 `codex login status` 确认已通过 ChatGPT 登录。在 macOS 上，扩展优先探测 ChatGPT.app 内置的 Codex CLI，其他环境通过 PATH 查找 `codex`。在远程工作区中，CLI 需要安装在工作区所在的主机上。
+Commit Bot uses your current Codex CLI session by default. To use your ChatGPT plan, run `codex login status` with that CLI to confirm the sign-in method. On macOS, the extension looks for the CLI bundled with ChatGPT.app first, then uses `codex` from your PATH. For remote workspaces, install the CLI on the workspace host.
 
-| 设置 | 用途 |
+| Setting | Purpose |
 | --- | --- |
-| `commitBot.command` | 指定 CLI 的可执行文件名或绝对路径。 |
-| `commitBot.provider` | 默认为 `codex`，也可选择 `claude` 或 `custom`。 |
-| `commitBot.model` | 指定 Codex 或 Claude 模型。留空时使用 CLI 默认值。 |
-| `commitBot.instructions` | 修改标题的语言和风格。 |
-| `commitBot.maxDiffLines` | 默认最多发送 300 行差异，总大小上限为 48 KiB。设为 0 可取消行数上限。 |
-| `commitBot.customArgs` | 自定义 CLI 的参数数组。CLI 应从标准输入读取提示词，并在标准输出中返回一行标题。 |
+| `commitBot.command` | Set the CLI executable name or absolute path. |
+| `commitBot.provider` | Choose `codex` (default), `claude`, or `custom`. |
+| `commitBot.model` | Select the Codex or Claude model. Leave empty to use the CLI default. |
+| `commitBot.instructions` | Customize the language and style of generated subjects. |
+| `commitBot.maxDiffLines` | Send up to 300 diff lines by default, with a 48 KiB size limit. Set to 0 to use the size limit alone. |
+| `commitBot.customArgs` | Pass arguments to a custom CLI. It must read the prompt from standard input and write one subject line to standard output. |

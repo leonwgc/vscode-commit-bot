@@ -1,8 +1,8 @@
 {
   "name": "vscode-commit-bot",
-  "displayName": "Commit Bot · 提交信息助手",
-  "description": "点击 Git 源代码管理工具栏中的机器人，用本地 AI CLI 为暂存改动生成提交信息。",
-  "version": "0.1.1",
+  "displayName": "Commit Bot",
+  "description": "Generate commit messages from staged and unstaged changes to tracked files using a local AI CLI.",
+  "version": "0.1.4",
   "publisher": "leonwgc",
   "private": true,
   "engines": { "vscode": "^1.85.0" },
@@ -18,7 +18,7 @@
     "commands": [{
       "command": "commitBot.generate",
       "category": "Commit Bot",
-      "title": "生成提交信息",
+      "title": "Generate Commit Message",
       "icon": "$(hubot)"
     }],
     "menus": {
@@ -36,36 +36,36 @@
           "enum": ["codex", "claude", "custom"],
           "default": "codex",
           "scope": "machine",
-          "description": "选择本地 CLI。默认复用 Codex CLI 的登录状态。"
+          "description": "Select the local CLI. The default uses your current Codex CLI session."
         },
         "commitBot.command": {
           "type": "string",
           "default": "",
           "scope": "machine",
-          "description": "CLI 可执行文件的名称或绝对路径。自定义提供方必填。"
+          "description": "Name or absolute path of the CLI executable. Required for the custom provider."
         },
         "commitBot.customArgs": {
           "type": "array",
           "items": { "type": "string" },
           "default": [],
           "scope": "machine",
-          "description": "自定义 CLI 的参数。提示词通过标准输入传入。"
+          "description": "Arguments for the custom CLI. The CLI receives the prompt on standard input."
         },
         "commitBot.model": {
           "type": "string",
           "default": "",
-          "description": "Codex 或 Claude 的模型名称。留空使用 CLI 默认模型。"
+          "description": "Model to use with Codex or Claude. Leave empty to use the CLI default."
         },
         "commitBot.instructions": {
           "type": "string",
           "default": "Write commit messages in English.\nUse Conventional Commits: type(scope): imperative summary.\nThe scope is optional. Add ! before the colon only for a breaking change.\nKeep the subject within 72 characters, start the summary with a lowercase verb, and omit the trailing period.",
-          "description": "生成消息的语言和风格要求。"
+          "description": "Language and style instructions for the generated commit message."
         },
         "commitBot.maxDiffLines": {
           "type": "integer",
           "minimum": 0,
           "default": 300,
-          "description": "发送的暂存差异行数上限。0 表示仅使用 48 KiB 的大小上限。"
+          "description": "Maximum number of diff lines to send across staged and unstaged changes. Set to 0 to use only the 48 KiB size limit."
         }
       }
     }
