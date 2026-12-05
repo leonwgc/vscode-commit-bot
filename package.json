@@ -5,6 +5,10 @@
   "version": "0.1.9",
   "publisher": "leonwgc",
   "private": true,
+  "scripts": {
+    "package": "npx --yes --package=@vscode/vsce@3 vsce package --no-dependencies --allow-missing-repository --skip-license",
+    "postpackage": "node scripts/prune-vsix.js"
+  },
   "engines": { "vscode": "^1.85.0" },
   "categories": ["SCM Providers"],
   "main": "./extension.js",

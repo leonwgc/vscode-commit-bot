@@ -21,4 +21,4 @@ node --check changes.js
 node --check generator.js
 ```
 
-For documentation changes, check relative links, referenced commands, and `git diff --check`. When packaging, use the [README build command](README.md#installation). Install each newly built VSIX with `code --install-extension "<path-to-new-vsix>" --force`, then run `code --list-extensions --show-versions` and verify that `leonwgc.vscode-commit-bot` matches the package version.
+For documentation changes, check relative links, referenced commands, and `git diff --check`. Use the [README build command](README.md#installation) so the postpackage hook keeps the three latest VSIX releases. Install each newly built VSIX with `code --install-extension "<path-to-new-vsix>" --force`, then run `code --list-extensions --show-versions` and verify that `leonwgc.vscode-commit-bot` matches the package version.

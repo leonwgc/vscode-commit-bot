@@ -46,8 +46,10 @@ Choose the type that describes the main purpose of the changes. If the CLI retur
 In the VS Code Extensions view, open the **…** menu, choose **Install from VSIX…**, and select `vscode-commit-bot-0.1.9.vsix`. To build the package locally, run the following command from the repository root.
 
 ```sh
-npx --yes --package=@vscode/vsce@3 vsce package --no-dependencies --allow-missing-repository --skip-license
+npm run package
 ```
+
+After a successful build, the repository keeps the three highest-versioned Commit Bot VSIX packages and removes older ones.
 
 ## CLI settings
 
