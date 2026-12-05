@@ -1,0 +1,73 @@
+{
+  "name": "vscode-commit-bot",
+  "displayName": "Commit Bot · 提交信息助手",
+  "description": "点击 Git 源代码管理工具栏中的机器人，用本地 AI CLI 为暂存改动生成提交信息。",
+  "version": "0.1.1",
+  "publisher": "leonwgc",
+  "private": true,
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["SCM Providers"],
+  "main": "./extension.js",
+  "extensionKind": ["workspace"],
+  "extensionDependencies": ["vscode.git"],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false },
+    "virtualWorkspaces": { "supported": false }
+  },
+  "contributes": {
+    "commands": [{
+      "command": "commitBot.generate",
+      "category": "Commit Bot",
+      "title": "生成提交信息",
+      "icon": "$(hubot)"
+    }],
+    "menus": {
+      "scm/title": [{
+        "command": "commitBot.generate",
+        "when": "scmProvider == git",
+        "group": "navigation@1"
+      }]
+    },
+    "configuration": {
+      "title": "Commit Bot",
+      "properties": {
+        "commitBot.provider": {
+          "type": "string",
+          "enum": ["codex", "claude", "custom"],
+          "default": "codex",
+          "scope": "machine",
+          "description": "选择本地 CLI。默认复用 Codex CLI 的登录状态。"
+        },
+        "commitBot.command": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "CLI 可执行文件的名称或绝对路径。自定义提供方必填。"
+        },
+        "commitBot.customArgs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "machine",
+          "description": "自定义 CLI 的参数。提示词通过标准输入传入。"
+        },
+        "commitBot.model": {
+          "type": "string",
+          "default": "",
+          "description": "Codex 或 Claude 的模型名称。留空使用 CLI 默认模型。"
+        },
+        "commitBot.instructions": {
+          "type": "string",
+          "default": "Write commit messages in English.\nUse Conventional Commits: type(scope): imperative summary.\nThe scope is optional. Add ! before the colon only for a breaking change.\nKeep the subject within 72 characters, start the summary with a lowercase verb, and omit the trailing period.",
+          "description": "生成消息的语言和风格要求。"
+        },
+        "commitBot.maxDiffLines": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 300,
+          "description": "发送的暂存差异行数上限。0 表示仅使用 48 KiB 的大小上限。"
+        }
+      }
+    }
+  }
+}
