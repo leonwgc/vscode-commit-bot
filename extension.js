@@ -2,14 +2,16 @@ const vscode = require('vscode');
 const path = require('node:path');
 const { generateMessage } = require('./generator');
 
-async function chooseRepository(sourceControl) {
+async function chooseRepository(source) {
   const git = await vscode.extensions.getExtension('vscode.git').activate();
   const api = git.getAPI(1);
   if (!api.repositories.length) {
     vscode.window.showInformationMessage('Open a Git repository in VS Code to generate a commit message.');
     return;
   }
-  if (sourceControl?.rootUri) return api.getRepository(sourceControl.rootUri);
+  // The input box passes a URI; the toolbar passes a SourceControl.
+  const rootUri = source instanceof vscode.Uri ? source : source?.rootUri;
+  if (rootUri) return api.getRepository(rootUri);
   if (api.repositories.length === 1) return api.repositories[0];
   const choice = await vscode.window.showQuickPick(api.repositories.map(repository => ({
     label: path.basename(repository.rootUri.fsPath),
@@ -32,16 +34,17 @@ function activate(context) {
   context.subscriptions.push({ dispose() {
     for (const request of pending.values()) request.abort();
   } });
-  context.subscriptions.push(vscode.commands.registerCommand('commitBot.generate', async sourceControl => {
+  context.subscriptions.push(vscode.commands.registerCommand('commitBot.generate', async (source, _groups, inputToken) => {
     try {
-      const repository = await chooseRepository(sourceControl);
-      if (!repository) return;
+      const repository = await chooseRepository(source);
+      if (!repository || inputToken?.isCancellationRequested) return;
       const key = repository.rootUri.toString();
       if (pending.has(key)) {
         vscode.window.showInformationMessage('Commit Bot is already generating a message for this repository.');
         return;
       }
       const request = new AbortController();
+      const inputCancellation = inputToken?.onCancellationRequested(() => request.abort());
       pending.set(key, request);
       try {
         await vscode.window.withProgress({
@@ -82,6 +85,7 @@ function activate(context) {
       } catch (error) {
         if (!request.signal.aborted) throw error;
       } finally {
+        inputCancellation?.dispose();
         pending.delete(key);
       }
     } catch (error) {

@@ -2,13 +2,14 @@
   "name": "vscode-commit-bot",
   "displayName": "Commit Bot",
   "description": "Generate commit messages from staged and unstaged changes to tracked files using a local AI CLI.",
-  "version": "0.1.5",
+  "version": "0.1.7",
   "publisher": "leonwgc",
   "private": true,
   "engines": { "vscode": "^1.85.0" },
   "categories": ["SCM Providers"],
   "main": "./extension.js",
   "extensionKind": ["workspace"],
+  "enabledApiProposals": ["contribSourceControlInputBoxMenu"],
   "extensionDependencies": ["vscode.git"],
   "capabilities": {
     "untrustedWorkspaces": { "supported": false },
@@ -18,14 +19,13 @@
     "commands": [{
       "command": "commitBot.generate",
       "category": "Commit Bot",
-      "title": "Generate Commit Message",
+      "title": "Generate Commit Message with Commit Bot",
       "icon": "$(hubot)"
     }],
     "menus": {
-      "scm/title": [{
+      "scm/inputBox": [{
         "command": "commitBot.generate",
-        "when": "scmProvider == git",
-        "group": "navigation@1"
+        "when": "scmProvider == git"
       }]
     },
     "configuration": {
