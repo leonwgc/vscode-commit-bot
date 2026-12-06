@@ -2,3 +2,4 @@
 .vscodeignore
 AGENTS.md
 scripts/prune-vsix.js
+test/**

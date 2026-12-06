@@ -1,6 +1,6 @@
 const vscode = require('vscode');
 const path = require('node:path');
-const { generateMessage } = require('./generator');
+const { generateMessage, generatorConfig } = require('./generator');
 const { readChanges } = require('./changes');
 
 async function chooseRepository(api, source) {
@@ -9,7 +9,11 @@ async function chooseRepository(api, source) {
     return;
   }
   const rootUri = source instanceof vscode.Uri ? source : source?.rootUri;
-  if (rootUri) return api.getRepository(rootUri);
+  if (rootUri) {
+    const repository = api.getRepository(rootUri);
+    if (!repository) vscode.window.showInformationMessage('This Git repository is no longer open.');
+    return repository;
+  }
   if (api.repositories.length === 1) return api.repositories[0];
   const choice = await vscode.window.showQuickPick(api.repositories.map(repository => ({
     label: path.basename(repository.rootUri.fsPath),
@@ -38,7 +42,10 @@ function activate(context) {
   context.subscriptions.push(vscode.commands.registerCommand('commitBot.generate', async (source, _groups, inputToken) => {
     let repository;
     try {
-      const git = await vscode.extensions.getExtension('vscode.git').activate();
+      if (inputToken?.isCancellationRequested) return;
+      const gitExtension = vscode.extensions.getExtension('vscode.git');
+      if (!gitExtension) throw new Error('Enable the built-in Git extension to generate commit messages.');
+      const git = await gitExtension.activate();
       const api = git.getAPI(1);
       repository = await chooseRepository(api, source);
       if (!repository || inputToken?.isCancellationRequested) return;
@@ -48,7 +55,7 @@ function activate(context) {
         return;
       }
       const request = new AbortController();
-      const inputCancellation = inputToken?.onCancellationRequested(() => request.abort());
+      const inputCancellation = inputToken?.onCancellationRequested?.(() => request.abort());
       pending.set(key, request);
       try {
         await vscode.window.withProgress({
@@ -70,17 +77,10 @@ function activate(context) {
               vscode.window.showInformationMessage('No changes found in this repository.');
               return;
             }
-            const provider = settings.get('provider');
-            const providerLabel = { codex: 'Codex', claude: 'Claude', custom: 'the custom CLI' }[provider];
+            const config = generatorConfig(settings);
+            const providerLabel = { codex: 'Codex', claude: 'Claude', custom: 'the custom CLI' }[config.provider];
             progress.report({ message: changes.scope + ' · Waiting for ' + providerLabel });
-            const message = await timed(log, 'Generate subject', () => generateMessage(changes, {
-              provider,
-              command: settings.get('command').trim(),
-              customArgs: settings.get('customArgs'),
-              model: settings.get('model').trim(),
-              instructions: settings.get('instructions'),
-              maxDiffLines: settings.get('maxDiffLines')
-            }, request.signal));
+            const message = await timed(log, 'Generate subject', () => generateMessage(changes, config, request.signal));
             if (request.signal.aborted) return;
             progress.report({ message: 'Checking for edits' });
             const current = await timed(log, 'Recheck changes', () =>
@@ -98,12 +98,13 @@ function activate(context) {
       } catch (error) {
         if (!request.signal.aborted) throw error;
       } finally {
+        request.abort();
         inputCancellation?.dispose();
         pending.delete(key);
       }
     } catch (error) {
-      const message = 'Commit Bot: ' + error.message;
-      if (!error.action) {
+      const message = 'Commit Bot: ' + (error?.message || 'Generation failed. Try again.');
+      if (!error?.action) {
         vscode.window.showErrorMessage(message);
         return;
       }

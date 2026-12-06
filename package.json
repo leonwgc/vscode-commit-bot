@@ -2,10 +2,11 @@
   "name": "vscode-commit-bot",
   "displayName": "Commit Bot",
   "description": "Generate commit messages with a local AI CLI using staged changes, or unstaged edits and new files when nothing is staged.",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "publisher": "leonwgc",
   "private": true,
   "scripts": {
+    "test": "node --test",
     "package": "npx --yes --package=@vscode/vsce@3 vsce package --no-dependencies --allow-missing-repository --skip-license",
     "postpackage": "node scripts/prune-vsix.js"
   },

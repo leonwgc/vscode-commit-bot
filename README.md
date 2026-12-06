@@ -16,7 +16,7 @@ For example, if you stage a bug fix and leave a new `notes.md` untracked, the su
 
 New UTF-8 files share a 48 KiB preview read budget per scan. Unreadable files, symbolic links, common binary artifacts, and untracked files matching `commitBot.untrackedNameOnlyPatterns` contribute paths only. The default patterns cover files such as `.env.local` and `*.pem`. Staged and tracked diffs follow the usual selection rules.
 
-The progress notification shows the selected scope, the CLI being used, and the final check. Open **Output → Commit Bot** to see phase durations in milliseconds. CLI configuration errors offer **Open Settings**. **Retry** starts a new request using the current changes in the same repository.
+The progress notification shows the selected scope, the CLI being used, and the final check. Open **Output → Commit Bot** to see phase durations in milliseconds. Missing settings use the extension defaults. Invalid provider settings and excessive CLI output offer **Open Settings**. Git reads and CLI generation each have a two-minute timeout. **Retry** starts a new request using the current changes in the same repository.
 
 Select **Cancel** in the progress notification to stop generation. Before filling the box, Commit Bot checks the selected changes and the current message again. If either changed, it keeps your text and asks you to generate a fresh subject.
 
@@ -47,7 +47,7 @@ Choose the type that describes the main purpose of the changes. If the CLI retur
 
 ## Installation
 
-In the VS Code Extensions view, open the **…** menu, choose **Install from VSIX…**, and select `vscode-commit-bot-0.1.11.vsix`. To build the package locally, run the following command from the repository root.
+In the VS Code Extensions view, open the **…** menu, choose **Install from VSIX…**, and select `vscode-commit-bot-0.1.12.vsix`. To build the package locally, run the following command from the repository root.
 
 ```sh
 npm run package
