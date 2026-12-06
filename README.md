@@ -12,7 +12,11 @@ Open a Git repository in a trusted workspace and run **Commit Bot: Generate Comm
 | Nothing is staged | Unstaged changes to tracked files and new, untracked files that Git’s ignore rules allow. This also works when every change is a new file. |
 | No eligible changes | Commit Bot shows a notification and skips the CLI call. |
 
-For example, if you stage a bug fix and leave a new `notes.md` untracked, the subject describes the fix. If you unstage the fix, both changes are eligible. For new files, Commit Bot lists paths and includes UTF-8 text previews within the diff limits. Binary files and symbolic links contribute their paths only.
+For example, if you stage a bug fix and leave a new `notes.md` untracked, the subject describes the fix. If you unstage the fix, both changes are eligible. The CLI receives a short file overview and excerpts from the selected files. Source changes take priority over build artifacts. Lockfile excerpts are included for lockfile-only changes or when a dependency manifest also changes.
+
+New UTF-8 files share a 48 KiB preview read budget per scan. Unreadable files, symbolic links, common binary artifacts, and untracked files matching `commitBot.untrackedNameOnlyPatterns` contribute paths only. The default patterns cover files such as `.env.local` and `*.pem`. Staged and tracked diffs follow the usual selection rules.
+
+The progress notification shows the selected scope, the CLI being used, and the final check. Open **Output → Commit Bot** to see phase durations in milliseconds. CLI configuration errors offer **Open Settings**. **Retry** starts a new request using the current changes in the same repository.
 
 Select **Cancel** in the progress notification to stop generation. Before filling the box, Commit Bot checks the selected changes and the current message again. If either changed, it keeps your text and asks you to generate a fresh subject.
 
@@ -43,7 +47,7 @@ Choose the type that describes the main purpose of the changes. If the CLI retur
 
 ## Installation
 
-In the VS Code Extensions view, open the **…** menu, choose **Install from VSIX…**, and select `vscode-commit-bot-0.1.9.vsix`. To build the package locally, run the following command from the repository root.
+In the VS Code Extensions view, open the **…** menu, choose **Install from VSIX…**, and select `vscode-commit-bot-0.1.11.vsix`. To build the package locally, run the following command from the repository root.
 
 ```sh
 npm run package
@@ -61,5 +65,6 @@ Commit Bot uses your current Codex CLI session by default. To use your ChatGPT p
 | `commitBot.provider` | Choose `codex` (default), `claude`, or `custom`. |
 | `commitBot.model` | Select the Codex or Claude model. Leave empty to use the CLI default. |
 | `commitBot.instructions` | Customize the language and style of generated subjects. |
+| `commitBot.untrackedNameOnlyPatterns` | List untracked filenames whose contents should be skipped. Use `*` to match part of a filename. |
 | `commitBot.maxDiffLines` | Send up to 300 diff lines by default, with a 48 KiB size limit. Set to 0 to use the size limit alone. |
 | `commitBot.customArgs` | Pass arguments to a custom CLI. It must read the prompt from standard input and write one subject line to standard output. |

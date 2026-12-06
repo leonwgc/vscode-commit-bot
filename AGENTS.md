@@ -10,6 +10,7 @@ Work in the existing checkout on its current branch. Check `git status --short -
 - [changes.js](changes.js) selects the [changes to summarize](README.md#generate-a-commit-message). Return early for a staged diff, including partial staging. In the fallback path, use the Git executable supplied by VS Code and respect Git’s standard ignore rules. Bound new-file previews and skip symlink targets.
 - [extension.js](extension.js) selects the repository and handles cancellation. Allow one pending request per repository. Before writing to the input box, recheck the diff, untracked-file revision, and original input text.
 - [generator.js](generator.js) passes the prompt to the selected CLI on standard input. Keep the byte and line limits, cancellation, and single-line header validation common to all providers. Update the README when changing supported types or settings.
+- [diff-summary.js](diff-summary.js) budgets the file overview and excerpts. Use the full selected changes for the final input check.
 
 ## Verification and packaging
 
@@ -18,6 +19,7 @@ After JavaScript changes, run these syntax checks from the repository root. Run 
 ```sh
 node --check extension.js
 node --check changes.js
+node --check diff-summary.js
 node --check generator.js
 ```
 

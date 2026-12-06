@@ -8,7 +8,6 @@ async function chooseRepository(api, source) {
     vscode.window.showInformationMessage('Open a Git repository in VS Code to generate a commit message.');
     return;
   }
-  // The input box passes a URI; the toolbar passes a SourceControl.
   const rootUri = source instanceof vscode.Uri ? source : source?.rootUri;
   if (rootUri) return api.getRepository(rootUri);
   if (api.repositories.length === 1) return api.repositories[0];
@@ -20,16 +19,28 @@ async function chooseRepository(api, source) {
   return choice?.repository;
 }
 
+async function timed(log, phase, work) {
+  const start = performance.now();
+  try {
+    return await work();
+  } finally {
+    log.appendLine(phase + ': ' + Math.round(performance.now() - start) + ' ms');
+  }
+}
+
 function activate(context) {
+  const log = vscode.window.createOutputChannel('Commit Bot');
+  context.subscriptions.push(log);
   const pending = new Map();
   context.subscriptions.push({ dispose() {
     for (const request of pending.values()) request.abort();
   } });
   context.subscriptions.push(vscode.commands.registerCommand('commitBot.generate', async (source, _groups, inputToken) => {
+    let repository;
     try {
       const git = await vscode.extensions.getExtension('vscode.git').activate();
       const api = git.getAPI(1);
-      const repository = await chooseRepository(api, source);
+      repository = await chooseRepository(api, source);
       if (!repository || inputToken?.isCancellationRequested) return;
       const key = repository.rootUri.toString();
       if (pending.has(key)) {
@@ -42,31 +53,40 @@ function activate(context) {
       try {
         await vscode.window.withProgress({
           location: vscode.ProgressLocation.Notification,
-          title: 'Generating commit message',
+          title: 'Commit Bot',
           cancellable: true
-        }, async (_, token) => {
+        }, async (progress, token) => {
           const cancellation = token.onCancellationRequested(() => request.abort());
           try {
             const original = repository.inputBox.value;
-            const changes = await readChanges(repository, api.git.path, request.signal);
+            const settings = vscode.workspace.getConfiguration('commitBot', repository.rootUri);
+            const patterns = settings.get('untrackedNameOnlyPatterns');
+            progress.report({ message: 'Reading changes' });
+            const changes = await timed(log, 'Read changes', () =>
+              readChanges(repository, api.git.path, request.signal, patterns, scope =>
+                progress.report({ message: 'Summarizing ' + scope })));
             if (request.signal.aborted) return;
-            if (!changes.diff) {
+            if (!changes.patch && !changes.files.length) {
               vscode.window.showInformationMessage('No changes found in this repository.');
               return;
             }
-            const settings = vscode.workspace.getConfiguration('commitBot', repository.rootUri);
-            const message = await generateMessage(changes.diff, {
-              provider: settings.get('provider'),
+            const provider = settings.get('provider');
+            const providerLabel = { codex: 'Codex', claude: 'Claude', custom: 'the custom CLI' }[provider];
+            progress.report({ message: changes.scope + ' · Waiting for ' + providerLabel });
+            const message = await timed(log, 'Generate subject', () => generateMessage(changes, {
+              provider,
               command: settings.get('command').trim(),
               customArgs: settings.get('customArgs'),
               model: settings.get('model').trim(),
               instructions: settings.get('instructions'),
               maxDiffLines: settings.get('maxDiffLines')
-            }, request.signal);
+            }, request.signal));
             if (request.signal.aborted) return;
-            const current = await readChanges(repository, api.git.path, request.signal);
+            progress.report({ message: 'Checking for edits' });
+            const current = await timed(log, 'Recheck changes', () =>
+              readChanges(repository, api.git.path, request.signal, patterns));
             if (request.signal.aborted) return;
-            if (changes.diff !== current.diff || changes.revision !== current.revision || repository.inputBox.value !== original) {
+            if (changes.scope !== current.scope || changes.patch !== current.patch || changes.revision !== current.revision || repository.inputBox.value !== original) {
               vscode.window.showInformationMessage('The changes or commit message changed during generation. Generate a new message to try again.');
               return;
             }
@@ -82,7 +102,17 @@ function activate(context) {
         pending.delete(key);
       }
     } catch (error) {
-      vscode.window.showErrorMessage('Commit Bot: ' + error.message);
+      const message = 'Commit Bot: ' + error.message;
+      if (!error.action) {
+        vscode.window.showErrorMessage(message);
+        return;
+      }
+      const choice = await vscode.window.showErrorMessage(message, error.action);
+      if (choice === 'Open Settings') {
+        await vscode.commands.executeCommand('workbench.action.openSettings', '@ext:leonwgc.vscode-commit-bot');
+      } else if (choice === 'Retry') {
+        await vscode.commands.executeCommand('commitBot.generate', repository.rootUri);
+      }
     }
   }));
 }

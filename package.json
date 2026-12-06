@@ -2,7 +2,7 @@
   "name": "vscode-commit-bot",
   "displayName": "Commit Bot",
   "description": "Generate commit messages with a local AI CLI using staged changes, or unstaged edits and new files when nothing is staged.",
-  "version": "0.1.9",
+  "version": "0.1.11",
   "publisher": "leonwgc",
   "private": true,
   "scripts": {
@@ -64,6 +64,13 @@
           "type": "string",
           "default": "Write in English. Start the summary with a lowercase imperative verb and omit the trailing period. Aim for 50 characters or fewer for the entire subject. Use up to 72 when needed for clarity.",
           "description": "Language and style instructions for the generated commit message."
+        },
+        "commitBot.untrackedNameOnlyPatterns": {
+          "type": "array",
+          "items": { "type": "string" },
+          "scope": "machine",
+          "default": [".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", ".npmrc", ".pypirc", ".netrc", "id_rsa", "id_ed25519", "credentials.json"],
+          "description": "Show only the path of matching untracked files. Patterns match the filename in any directory, ignore case, and support * as a wildcard."
         },
         "commitBot.maxDiffLines": {
           "type": "integer",
