@@ -1,5 +1,5 @@
 *.vsix
 .vscodeignore
 AGENTS.md
-scripts/prune-vsix.js
+scripts/**
 test/**

@@ -10,15 +10,23 @@ Open a Git repository in a trusted workspace and run **Commit Bot: Generate Comm
 | --- | --- |
 | Any changes are staged | Only the staged diff. For a partially staged file, this includes only the staged hunks. |
 | Nothing is staged | Unstaged changes to tracked files and new, untracked files that Git’s ignore rules allow. This also works when every change is a new file. |
-| No eligible changes | Commit Bot shows a notification and skips the CLI call. |
+| No eligible changes | Commit Bot logs the reason and skips the CLI call. |
 
 For example, if you stage a bug fix and leave a new `notes.md` untracked, the subject describes the fix. If you unstage the fix, both changes are eligible. The CLI receives a short file overview and excerpts from the selected files. Source changes take priority over build artifacts. Lockfile excerpts are included for lockfile-only changes or when a dependency manifest also changes.
 
-New UTF-8 files share a 48 KiB preview read budget per scan. Unreadable files, symbolic links, common binary artifacts, and untracked files matching `commitBot.untrackedNameOnlyPatterns` contribute paths only. The default patterns cover files such as `.env.local` and `*.pem`. Staged and tracked diffs follow the usual selection rules.
+Commit Bot pauses generation when Git reports unresolved conflicts. Resolve them and stage the resolved files, then generate again.
 
-The progress notification shows the selected scope, the CLI being used, and the final check. Open **Output → Commit Bot** to see phase durations in milliseconds. Missing settings use the extension defaults. Invalid provider settings and excessive CLI output offer **Open Settings**. Git reads and CLI generation each have a two-minute timeout. **Retry** starts a new request using the current changes in the same repository.
+New UTF-8 files share a 48 KiB preview budget per scan, with up to eight files read at once. Unreadable new files, symbolic links, and common binary artifacts contribute paths only. The filename rules in `commitBot.untrackedNameOnlyPatterns` also apply to staged and tracked changes, including deletions and both sides of a rename or copy. Matching files such as `.env.local` and `*.pem` contribute paths only. These rules match filenames and cannot detect secrets inside other files.
 
-Select **Cancel** in the progress notification to stop generation. Before filling the box, Commit Bot checks the selected changes and the current message again. If either changed, it keeps your text and asks you to generate a fresh subject.
+### Reuse a message or restore a draft
+
+Each open repository keeps its last successful subject in memory. Generating again with the same selected changes and settings reuses that subject after checking the files. To request a fresh result, run **Commit Bot: Regenerate Commit Message** from the Command Palette.
+
+If generation replaced your draft, run **Commit Bot: Restore Previous Draft**. Repeated generation preserves that draft. If you have since edited the generated subject, save your edits elsewhere and clear the box before restoring. Closing the repository or reloading the window clears its history.
+
+Generation runs quietly. Open **Output → Commit Bot** for progress, timing, and skipped requests. Missing settings use the extension defaults. Invalid provider settings and excessive CLI output offer **Open Settings**. Git reads and CLI generation each have a two-minute timeout. **Retry** starts a new request using the current changes in the same repository.
+
+Run **Commit Bot: Cancel Generation** from the Command Palette to stop an active request. Before filling the box, Commit Bot checks the selected changes and the current message again. If either changed, it keeps your text and logs why it skipped the update.
 
 ### Choose a generator in the commit message box
 
@@ -30,7 +38,7 @@ With changes present, open the arrow beside the commit message box and choose **
 
 Write one English subject that names the main change, such as `feat: include unstaged changes` or `fix: preserve edited commit messages`. Start the summary with a lowercase imperative verb and omit the trailing period. The default target is 50 characters or fewer for the whole subject, with up to 72 when needed for clarity. Add a scope when it identifies the affected area, and use `!` before the colon only for a breaking change.
 
-Choose the type that describes the main purpose of the changes. If the CLI returns an unsupported type or an invalid header, Commit Bot reports the error and preserves the current message.
+When source files share a module, Commit Bot suggests it as an optional scope. It removes common wrappers such as code fences, quotes, and a leading `Commit message:` label. It also normalizes a capitalized first word and removes trailing sentence punctuation. An invalid header, multiple subjects, or a subject longer than 72 characters leaves the current message intact.
 
 | Type | Purpose |
 | --- | --- |
@@ -47,13 +55,13 @@ Choose the type that describes the main purpose of the changes. If the CLI retur
 
 ## Installation
 
-In the VS Code Extensions view, open the **…** menu, choose **Install from VSIX…**, and select `vscode-commit-bot-0.1.12.vsix`. To build the package locally, run the following command from the repository root.
+In the VS Code Extensions view, open the **…** menu, choose **Install from VSIX…**, and select `vscode-commit-bot-0.1.14.vsix`. To build and install locally, make sure the VS Code CLI (`code`) is on your PATH and run the following command from the repository root.
 
 ```sh
 npm run package
 ```
 
-After a successful build, the repository keeps the three highest-versioned Commit Bot VSIX packages and removes older ones.
+After a successful build, the postpackage hook installs the new VSIX in VS Code, verifies the installed version, and keeps the three highest-versioned packages. If installation fails, run `npm run postpackage` to retry with the existing VSIX.
 
 ## CLI settings
 
@@ -64,7 +72,8 @@ Commit Bot uses your current Codex CLI session by default. To use your ChatGPT p
 | `commitBot.command` | Set the CLI executable name or absolute path. |
 | `commitBot.provider` | Choose `codex` (default), `claude`, or `custom`. |
 | `commitBot.model` | Select the Codex or Claude model. Leave empty to use the CLI default. |
+| `commitBot.codexReasoningEffort` | Use `low` for Codex generation by default. Select `default` to inherit the CLI setting, including for models without low-effort support. |
 | `commitBot.instructions` | Customize the language and style of generated subjects. |
-| `commitBot.untrackedNameOnlyPatterns` | List untracked filenames whose contents should be skipped. Use `*` to match part of a filename. |
+| `commitBot.untrackedNameOnlyPatterns` | List filenames to show by path only across all Git states. Patterns replace the defaults, match case-insensitively in any directory, and support `*`. |
 | `commitBot.maxDiffLines` | Send up to 300 diff lines by default, with a 48 KiB size limit. Set to 0 to use the size limit alone. |
 | `commitBot.customArgs` | Pass arguments to a custom CLI. It must read the prompt from standard input and write one subject line to standard output. |

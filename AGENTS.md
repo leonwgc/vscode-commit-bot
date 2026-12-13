@@ -23,4 +23,6 @@ node --check diff-summary.js
 node --check generator.js
 ```
 
-For documentation changes, check relative links, referenced commands, and `git diff --check`. Use the [README build command](README.md#installation) so the postpackage hook keeps the three latest VSIX releases. Install each newly built VSIX with `code --install-extension "<path-to-new-vsix>" --force`, then run `code --list-extensions --show-versions` and verify that `leonwgc.vscode-commit-bot` matches the package version.
+For documentation changes, check relative links, referenced commands, and `git diff --check`.
+
+After every extension update, run [npm run package](README.md#installation) from the repository root. The [postpackage hook](scripts/postpackage.js) installs the VSIX in VS Code, verifies the installed version, and keeps the three latest packages. Confirm the output reports `Verified leonwgc.vscode-commit-bot@<version>` matching [package.json](package.json). If installation fails, fix the cause and retry with `npm run postpackage`.

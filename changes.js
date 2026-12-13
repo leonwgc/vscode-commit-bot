@@ -4,51 +4,20 @@ const { constants } = require('node:fs');
 const { lstat, open } = require('node:fs/promises');
 const path = require('node:path');
 const { promisify } = require('node:util');
-const { diffByteLimit, fileKind } = require('./diff-summary');
-const { contributes } = require('./package.json');
+const { diffByteLimit, fileKind, filenameMatcher } = require('./diff-summary');
 
 const runGit = promisify(execFile);
-const defaultNameOnlyPatterns = contributes.configuration.properties['commitBot.untrackedNameOnlyPatterns'].default;
+const conflictMessage = 'Resolve Git conflicts and stage the resolved files before generating a commit message.';
 
-function filenameMatcher(patterns) {
-  let rules = defaultNameOnlyPatterns;
-  if (Array.isArray(patterns)) {
-    const strings = patterns.filter(pattern => typeof pattern === 'string');
-    rules = strings.length === patterns.length ? strings : defaultNameOnlyPatterns.concat(strings);
-  }
-  // Match literal segments around '*' without constructing a regex from settings.
-  const compiled = rules.map(rule => rule.toLowerCase().split('*'));
-  return basename => {
-    const name = basename.toLowerCase();
-    return compiled.some(parts => {
-      if (parts.length === 1) return name === parts[0];
-      const first = parts[0];
-      const last = parts[parts.length - 1];
-      if (!name.startsWith(first) || !name.endsWith(last)) return false;
-      let position = first.length;
-      const end = name.length - last.length;
-      for (let i = 1; i < parts.length - 1; i++) {
-        const index = name.indexOf(parts[i], position);
-        if (index < 0) return false;
-        position = index + parts[i].length;
-        if (position > end) return false;
-      }
-      return position <= end;
-    });
-  };
-}
-
-async function readPreview(file, size, allowance, budget) {
+async function readPreview(file, size, allowance) {
   const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    const buffer = budget.buffer;
+    const buffer = Buffer.alloc(allowance);
     const sample = await handle.read(buffer, 0, Math.min(512, allowance), 0);
-    budget.remaining -= sample.bytesRead;
     if (!sample.bytesRead || buffer.subarray(0, sample.bytesRead).includes(0)) return '';
     let length = sample.bytesRead;
     if (length < allowance && BigInt(length) < size) {
       const rest = await handle.read(buffer, length, allowance - length, length);
-      budget.remaining -= rest.bytesRead;
       length += rest.bytesRead;
     }
     const bytes = buffer.subarray(0, length);
@@ -79,30 +48,49 @@ async function readUntracked(root, gitPath, signal, patterns) {
   const names = stdout.split('\0').filter(Boolean);
   const nameOnly = filenameMatcher(patterns);
   const eligible = name => !nameOnly(path.basename(name)) && fileKind(name) !== 'artifact';
-  const share = Math.ceil(diffByteLimit / Math.max(1, names.filter(eligible).length));
-  const budget = { remaining: diffByteLimit, buffer: Buffer.alloc(diffByteLimit) };
+  const ordered = names.filter(name => fileKind(name) !== 'lock').concat(names.filter(name => fileKind(name) === 'lock'));
+  const count = ordered.filter(eligible).length;
+  const share = count ? Math.floor(diffByteLimit / count) : 0;
+  let remainder = diffByteLimit - share * count;
   const files = [];
   const revision = createHash('sha256');
-  // Sample source files before lockfiles, which can consume the entire budget.
-  const ordered = names.filter(name => fileKind(name) !== 'lock').concat(names.filter(name => fileKind(name) === 'lock'));
-  for (const name of ordered) {
+
+  async function preview(name) {
     signal?.throwIfAborted();
+    // Assign bytes before awaiting I/O so scheduling cannot change the revision.
+    let allowance = 0;
+    if (eligible(name)) {
+      allowance = share;
+      if (remainder > 0) {
+        allowance++;
+        remainder--;
+      }
+    }
     const file = path.join(root, name);
     let stamp = 'unreadable';
     let content = '';
     try {
       const stat = await lstat(file, { bigint: true });
       stamp = stat.size + ':' + stat.ctimeNs;
-      if (stat.isFile() && stat.size && eligible(name) && budget.remaining > 0) {
-        const allowance = Math.min(budget.remaining, share, Number(stat.size));
-        content = await readPreview(file, stat.size, allowance, budget);
+      if (stat.isFile() && stat.size && allowance) {
+        content = await readPreview(file, stat.size, Math.min(allowance, Number(stat.size)));
       }
     } catch (error) {
-      if (error.code === 'ENOENT' || error.code === 'ENOTDIR' || error.code === 'ESTALE') continue;
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR' || error.code === 'ESTALE') return;
       if (!['EACCES', 'EPERM', 'ELOOP', 'EISDIR', 'EIO', 'EBUSY', 'ENXIO', 'ERR_ENCODING_INVALID_ENCODED_DATA'].includes(error.code)) throw error;
     }
-    files.push({ name, label: 'new ' + name, content });
-    revision.update(JSON.stringify([name, stamp, content]));
+    return { name, stamp, content };
+  }
+
+  const batchSize = 8;
+  for (let i = 0; i < ordered.length; i += batchSize) {
+    const batch = await Promise.all(ordered.slice(i, i + batchSize).map(preview));
+    for (const entry of batch) {
+      if (!entry) continue;
+      const { name, stamp, content } = entry;
+      files.push({ name, label: 'new ' + name, content });
+      revision.update(JSON.stringify([name, stamp, content]));
+    }
   }
   return { files, revision: revision.digest('hex') };
 }
@@ -119,7 +107,11 @@ async function readDiff(repository, staged, signal) {
       signal?.addEventListener('abort', onAbort, { once: true });
       timer = setTimeout(() => reject(new Error('Git timed out while reading changes. Retry when the repository is ready.')), 120000);
     });
-    return await Promise.race([repository.diff(staged), interrupted]);
+    const patch = await Promise.race([repository.diff(staged), interrupted]);
+    if (/^(?:\* Unmerged path |diff --(?:cc|combined) )/m.test(patch)) {
+      throw new Error(conflictMessage);
+    }
+    return patch;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);
@@ -127,6 +119,9 @@ async function readDiff(repository, staged, signal) {
 }
 
 async function readChanges(repository, gitPath, signal, patterns, onScope) {
+  if (repository.state?.mergeChanges?.length) {
+    throw new Error(conflictMessage);
+  }
   const staged = await readDiff(repository, true, signal);
   signal?.throwIfAborted();
   if (staged) {

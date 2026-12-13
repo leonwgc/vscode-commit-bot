@@ -2,13 +2,13 @@
   "name": "vscode-commit-bot",
   "displayName": "Commit Bot",
   "description": "Generate commit messages with a local AI CLI using staged changes, or unstaged edits and new files when nothing is staged.",
-  "version": "0.1.12",
+  "version": "0.1.14",
   "publisher": "leonwgc",
   "private": true,
   "scripts": {
     "test": "node --test",
     "package": "npx --yes --package=@vscode/vsce@3 vsce package --no-dependencies --allow-missing-repository --skip-license",
-    "postpackage": "node scripts/prune-vsix.js"
+    "postpackage": "node scripts/postpackage.js"
   },
   "engines": { "vscode": "^1.85.0" },
   "categories": ["SCM Providers"],
@@ -26,6 +26,18 @@
       "category": "Commit Bot",
       "title": "Generate Commit Message with Commit Bot",
       "icon": "$(hubot)"
+    }, {
+      "command": "commitBot.regenerate",
+      "category": "Commit Bot",
+      "title": "Regenerate Commit Message"
+    }, {
+      "command": "commitBot.restoreDraft",
+      "category": "Commit Bot",
+      "title": "Restore Previous Draft"
+    }, {
+      "command": "commitBot.cancel",
+      "category": "Commit Bot",
+      "title": "Cancel Generation"
     }],
     "menus": {
       "scm/inputBox": [{
@@ -61,9 +73,15 @@
           "default": "",
           "description": "Model to use with Codex or Claude. Leave empty to use the CLI default."
         },
+        "commitBot.codexReasoningEffort": {
+          "type": "string",
+          "enum": ["low", "default"],
+          "default": "low",
+          "description": "Use low reasoning effort for Codex or inherit the CLI default."
+        },
         "commitBot.instructions": {
           "type": "string",
-          "default": "Write in English. Start the summary with a lowercase imperative verb and omit the trailing period. Aim for 50 characters or fewer for the entire subject. Use up to 72 when needed for clarity.",
+          "default": "Write in English. Aim for 50 characters with a lowercase imperative verb and no final period.",
           "description": "Language and style instructions for the generated commit message."
         },
         "commitBot.untrackedNameOnlyPatterns": {
@@ -71,7 +89,7 @@
           "items": { "type": "string" },
           "scope": "machine",
           "default": [".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", ".npmrc", ".pypirc", ".netrc", "id_rsa", "id_ed25519", "credentials.json"],
-          "description": "Show only the path of matching untracked files. Patterns match the filename in any directory, ignore case, and support * as a wildcard."
+          "description": "Show only paths for matching staged, tracked, and untracked files. Patterns replace the defaults, match filenames in any directory, ignore case, and support * as a wildcard."
         },
         "commitBot.maxDiffLines": {
           "type": "integer",

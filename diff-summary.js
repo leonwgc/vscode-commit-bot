@@ -1,4 +1,35 @@
+const { contributes } = require('./package.json');
 const diffByteLimit = 48 * 1024;
+
+const defaultNameOnlyPatterns = contributes.configuration.properties['commitBot.untrackedNameOnlyPatterns'].default;
+
+function filenameMatcher(patterns) {
+  let rules = defaultNameOnlyPatterns;
+  if (Array.isArray(patterns)) {
+    const strings = patterns.filter(pattern => typeof pattern === 'string');
+    rules = strings.length === patterns.length ? strings : defaultNameOnlyPatterns.concat(strings);
+  }
+  // Match literal segments around '*' without constructing a regex from settings.
+  const compiled = rules.map(rule => rule.toLowerCase().split('*'));
+  return basename => {
+    const name = basename.toLowerCase();
+    return compiled.some(parts => {
+      if (parts.length === 1) return name === parts[0];
+      const first = parts[0];
+      const last = parts[parts.length - 1];
+      if (!name.startsWith(first) || !name.endsWith(last)) return false;
+      let position = first.length;
+      const end = name.length - last.length;
+      for (let i = 1; i < parts.length - 1; i++) {
+        const index = name.indexOf(parts[i], position);
+        if (index < 0) return false;
+        position = index + parts[i].length;
+        if (position > end) return false;
+      }
+      return position <= end;
+    });
+  };
+}
 
 function fileKind(name) {
   if (/\.(?:vsix|bin|zip|gz|jar|png|jpe?g|gif|webp|ico|pdf|woff2?|wasm)$/i.test(name)) return 'artifact';
@@ -6,26 +37,49 @@ function fileKind(name) {
   return 'source';
 }
 
-function trackedFiles(patch) {
+// Git quotes unusual paths using C escapes and octal UTF-8 bytes.
+function gitPath(value) {
+  if (!value) return '';
+  if (!value.startsWith('"')) return value;
+  const escapes = { a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r' };
+  return value.slice(1, -1).replace(/(?:\\[0-7]{3})+|\\(.)/g, (match, letter) => {
+    if (letter) return escapes[letter] ?? letter;
+    const bytes = match.slice(1).split('\\').map(code => parseInt(code, 8));
+    return Buffer.from(bytes).toString('utf8');
+  });
+}
+
+function trackedFiles(patch, nameOnly) {
   if (!patch) return [];
-  return patch.split(/\n(?=diff --(?:git|cc|combined) )/).map(section => {
+  return patch.split(/\n(?=diff --git )/).map(section => {
     const hunk = /^@@/m.exec(section);
     const header = hunk ? section.slice(0, hunk.index) : section;
-    const added = /^\+\+\+ (.+)/m.exec(header)?.[1].trimEnd();
-    const removed = /^--- (.+)/m.exec(header)?.[1].trimEnd();
-    const firstLine = header.split('\n', 1)[0];
-    const fallback = firstLine.replace(/^diff --git a\/(.*?) b\/\1$/, '$1').replace(/^diff --(?:git|cc|combined) /, '');
-    const target = added === '/dev/null' ? removed : added;
-    const name = target?.replace(/^[ab]\//, '') || /^rename to (.+)$/m.exec(header)?.[1] || fallback;
-    const renameFrom = /^rename from (.+)$/m.exec(header)?.[1];
+    const added = gitPath(/^\+\+\+ ([^\n\t]+)/m.exec(header)?.[1]).replace(/^b\//, '');
+    const removed = gitPath(/^--- ([^\n\t]+)/m.exec(header)?.[1]).replace(/^a\//, '');
+    const from = gitPath(/^(?:rename|copy) from (.+)$/m.exec(header)?.[1]);
+    const to = gitPath(/^(?:rename|copy) to (.+)$/m.exec(header)?.[1]);
+    const fallback = /^diff --git (".*?"|a\/.*?) (?:b\/|"b\/)/.exec(header)?.[1];
+    const name = to || (added === '/dev/null' ? removed : added) || gitPath(fallback).replace(/^a\//, '') || 'unknown file';
     const mode = /^new mode (\d+)/m.exec(header)?.[1];
     let label = name;
     if (/^new file mode /m.test(header)) label = 'add ' + name;
     else if (/^deleted file mode /m.test(header)) label = 'delete ' + name;
-    else if (renameFrom) label = 'rename ' + renameFrom + ' → ' + name;
+    else if (from) label = (/^copy from /m.test(header) ? 'copy ' : 'rename ') + from + ' → ' + name;
     else if (mode) label = 'mode ' + mode + ' ' + name;
-    return { name, label, tracked: true, content: hunk ? section.slice(hunk.index) : '' };
+    const hidden = [from, removed, added, name].some(file => file && nameOnly(file.split('/').pop()));
+    return { name, label, tracked: true, content: hunk && removed && added && !hidden ? section.slice(hunk.index) : '' };
   });
+}
+
+function sharedScope(files) {
+  const modules = files.map(file => {
+    const parts = file.name.split('/');
+    parts.pop();
+    while (['src', 'lib', 'apps', 'packages', 'features', 'modules', 'components'].includes(parts[0])) parts.shift();
+    return parts[0];
+  });
+  const first = modules[0];
+  return first && /^[a-z][a-z0-9-]{0,23}$/.test(first) && modules.every(name => name === first) ? first : '';
 }
 
 // Fit complete UTF-8 characters without encoding an entire large hunk.
@@ -57,14 +111,15 @@ function excerpt(file, bytes, lines) {
   return [before, after].filter(Boolean).join('\n');
 }
 
-function summarizeChanges(changes, maxLines) {
-  const files = trackedFiles(changes.patch).concat(changes.files);
+function summarizeChanges(changes, maxLines, patterns) {
+  const files = trackedFiles(changes.patch, filenameMatcher(patterns)).concat(changes.files);
   const kinds = { source: [], lock: [], artifact: [] };
   for (const file of files) kinds[fileKind(file.name)].push(file);
   const ordered = kinds.source.concat(kinds.lock, kinds.artifact);
   const overview = ordered.slice(0, 24).map(file => JSON.stringify(file.label)).join(', ');
   const suffix = files.length > 24 ? ' (+' + (files.length - 24) + ' more)' : '';
-  const parts = [changes.scope + ' (' + files.length + ' files): ' + clip(overview, 4096) + suffix];
+  const scope = sharedScope(kinds.source);
+  const parts = [changes.scope + (scope ? ' (optional scope: ' + scope + ')' : '') + ' (' + files.length + ' files): ' + clip(overview, 4096) + suffix];
   let bytes = diffByteLimit - Buffer.byteLength(parts[0]);
   let lines = (maxLines || Infinity) - 1;
   const source = kinds.source.filter(file => file.content);
@@ -85,4 +140,4 @@ function summarizeChanges(changes, maxLines) {
   return parts.join('\n');
 }
 
-module.exports = { diffByteLimit, fileKind, summarizeChanges };
+module.exports = { diffByteLimit, fileKind, filenameMatcher, summarizeChanges };
