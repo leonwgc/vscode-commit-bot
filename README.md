@@ -20,7 +20,7 @@ New UTF-8 files share a 48 KiB preview budget per scan, with up to eight files r
 
 ### Reuse a message or restore a draft
 
-Each open repository keeps its last successful subject in memory. Generating again with the same selected changes and settings reuses that subject after checking the files. To request a fresh result, run **Commit Bot: Regenerate Commit Message** from the Command Palette.
+Each open repository keeps up to four recent subjects in memory. Generating again with the same selected changes and settings reuses the matching subject, including when switching back to an earlier selection. To request a fresh result, run **Commit Bot: Regenerate Commit Message** from the Command Palette.
 
 If generation replaced your draft, run **Commit Bot: Restore Previous Draft**. Repeated generation preserves that draft. If you have since edited the generated subject, save your edits elsewhere and clear the box before restoring. Closing the repository or reloading the window clears its history.
 
@@ -55,15 +55,17 @@ When source files share a module, Commit Bot suggests it as an optional scope. I
 
 ## Installation
 
-In the VS Code Extensions view, open the **…** menu, choose **Install from VSIX…**, and select `vscode-commit-bot-0.1.15.vsix`. To build and install locally, make sure the VS Code CLI (`code`) is on your PATH and run the following command from the repository root.
+In the VS Code Extensions view, open the **…** menu, choose **Install from VSIX…**, and select `vscode-commit-bot-0.1.16.vsix`. To build and install locally, make sure the VS Code CLI (`code`) is on your PATH and run the following command from the repository root.
 
 ```sh
 npm run package
 ```
 
-After a successful build, the postpackage hook installs the new VSIX in VS Code, verifies the installed version, and keeps the three highest-versioned packages. If installation fails, run `npm run postpackage` to retry with the existing VSIX.
+After a successful build, the postpackage hook installs and verifies the new VSIX, then asks windows running Commit Bot 0.1.16 or later to reload after pending requests finish. Reloading also restarts other extensions in those windows. The hook keeps the three highest-versioned packages. If installation fails, run `npm run postpackage` to retry with the existing VSIX.
 
 ## CLI settings
+
+With the default Codex executable, lightweight mode reuses one local Codex process for up to five minutes of inactivity. Each request starts a separate ephemeral, read-only session in a fresh temporary directory. Concurrent requests from other repositories use `codex exec`. If the server cannot start, Commit Bot falls back to `codex exec` before sending any changes. Once a request has been submitted, retrying requires an explicit action. Setting a custom executable or disabling lightweight mode selects one process per request.
 
 Commit Bot uses your current Codex CLI session by default. To use your ChatGPT plan, run `codex login status` with that CLI to confirm the sign-in method. On macOS, the extension looks for the CLI bundled with ChatGPT.app first, then uses `codex` from your PATH. For remote workspaces, install the CLI on the workspace host.
 

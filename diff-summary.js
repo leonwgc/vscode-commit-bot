@@ -84,6 +84,8 @@ function sharedScope(files) {
 
 // Fit complete UTF-8 characters without encoding an entire large hunk.
 function clip(text, bytes) {
+  // Each UTF-16 code unit contributes at most three UTF-8 bytes.
+  if (text.length * 3 <= bytes) return text;
   const prefix = Buffer.from(text.slice(0, bytes));
   return new TextDecoder().decode(prefix.subarray(0, bytes), { stream: prefix.length > bytes });
 }

@@ -4,10 +4,16 @@ const { mkdtemp, rm } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { summarizeChanges } = require('./diff-summary');
+const { runCodexServer } = require('./codex-server');
 const { contributes } = require('./package.json');
 const properties = contributes.configuration.properties;
 
 const commitTypes = ['feat', 'fix', 'docs', 'refactor', 'perf', 'test', 'build', 'ci', 'chore', 'style'];
+const lightweightFlags = [
+  '-c', 'features.apps=false',
+  '-c', 'features.plugins=false',
+  '-c', 'features.shell_snapshot=false'
+];
 
 class CliError extends Error {
   constructor(message, action = 'Retry') {
@@ -68,7 +74,8 @@ function cliFailure(error, stderr) {
     return new CliError('The CLI requires authentication. Sign in on the workspace host, then retry.');
   }
   if (/rate.limit|too many requests/i.test(stderr)) return new CliError('The provider rate limit was reached. Wait a moment, then retry.');
-  return new CliError('The CLI failed (' + (error.code ?? error.signal) + ').');
+  const reason = error.code ?? error.signal;
+  return new CliError(reason ? 'The CLI failed (' + reason + ').' : 'Codex could not complete the request.');
 }
 
 function cliInvocation(config) {
@@ -84,12 +91,7 @@ function cliInvocation(config) {
   const macBinary = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
   const defaultCodex = process.platform === 'darwin' && existsSync(macBinary) ? macBinary : 'codex';
   const effortArgs = config.effort === 'low' ? ['-c', 'model_reasoning_effort="low"'] : [];
-  // The prompt already contains the selected changes. Only override this CLI process.
-  const lightweightArgs = config.codexLightweight ? [
-    '-c', 'features.apps=false',
-    '-c', 'features.plugins=false',
-    '-c', 'features.shell_snapshot=false'
-  ] : [];
+  const lightweightArgs = config.codexLightweight ? lightweightFlags : [];
   return [command || defaultCodex, [
     'exec', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'read-only',
     ...modelArgs, ...effortArgs, ...lightweightArgs, '-'
@@ -136,6 +138,17 @@ async function generateMessage(changes, config, signal) {
   const prompt = makePrompt(changes, config);
   const cwd = await mkdtemp(path.join(tmpdir(), 'commit-bot-'));
   try {
+    if (config.provider === 'codex' && config.codexLightweight && !config.command) {
+      let subject;
+      try {
+        subject = await runCodexServer(command, lightweightFlags, prompt, cwd, config, signal);
+      } catch (error) {
+        signal?.throwIfAborted();
+        throw cliFailure(error, error.message);
+      }
+      if (subject !== undefined) return parseSubject(subject);
+    }
+    signal?.throwIfAborted();
     const output = await new Promise((resolve, reject) => {
       const stop = () => child.kill('SIGKILL');
       const child = execFile(command, args, {

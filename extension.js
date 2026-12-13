@@ -3,6 +3,8 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { generateMessage, generatorConfig } = require('./generator');
 const { readChanges } = require('./changes');
+const { stopServer } = require('./codex-server');
+const { watchForRestart } = require('./restart');
 
 async function chooseRepository(api, source, log, pendingToCancel) {
   if (!api.repositories.length) {
@@ -58,9 +60,11 @@ async function generate(repository, gitPath, previous, force, log, signal) {
     .update(JSON.stringify([changes.scope, changes.revision, config]))
     .update(changes.patch).digest('hex');
   let message;
-  if (!force && previous?.fingerprint === fingerprint) {
-    message = previous.message;
-    log.appendLine('Reused the last subject.');
+  const subjects = previous?.subjects ?? new Map();
+  if (!force && subjects.has(fingerprint)) {
+    message = subjects.get(fingerprint);
+    log.appendLine('Reused a cached subject.');
+    if (message === original && repository.inputBox.value === original) return;
   } else {
     const providerLabel = { codex: 'Codex', claude: 'Claude', custom: 'the custom CLI' }[config.provider];
     log.appendLine('Waiting for ' + providerLabel);
@@ -79,7 +83,10 @@ async function generate(repository, gitPath, previous, force, log, signal) {
   }
   const draft = original && original !== previous?.message ? original : previous?.draft;
   repository.inputBox.value = message;
-  return { fingerprint, message, draft };
+  subjects.delete(fingerprint);
+  subjects.set(fingerprint, message);
+  if (subjects.size > 4) subjects.delete(subjects.keys().next().value);
+  return { subjects, message, draft };
 }
 
 function activate(context) {
@@ -88,8 +95,20 @@ function activate(context) {
   const pending = new Map();
   const history = new Map();
   let api;
+  let restartPending = false;
+  function restartWhenIdle() {
+    restartPending = pending.size > 0;
+    if (restartPending) return;
+    vscode.commands.executeCommand('workbench.action.reloadWindow').then(undefined, () => {
+      log.appendLine('Run Developer: Reload Window to finish updating Commit Bot.');
+    });
+  }
+  if (context.extensionMode === vscode.ExtensionMode.Production) {
+    context.subscriptions.push(watchForRestart(context.extensionPath, restartWhenIdle, log));
+  }
   context.subscriptions.push({ dispose() {
     for (const request of pending.values()) request.abort();
+    stopServer();
   } });
   async function run(command, source, inputToken) {
     let repository;
@@ -145,6 +164,7 @@ function activate(context) {
         request.abort();
         inputCancellation?.dispose();
         pending.delete(key);
+        if (restartPending) restartWhenIdle();
       }
     } catch (error) {
       const message = 'Commit Bot: ' + (error?.message || 'Generation failed. Try again.');

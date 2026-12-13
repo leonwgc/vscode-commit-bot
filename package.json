@@ -2,7 +2,7 @@
   "name": "vscode-commit-bot",
   "displayName": "Commit Bot",
   "description": "Generate commit messages with a local AI CLI using staged changes, or unstaged edits and new files when nothing is staged.",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "publisher": "leonwgc",
   "private": true,
   "scripts": {
@@ -77,7 +77,7 @@
           "type": "boolean",
           "default": true,
           "scope": "machine",
-          "description": "Skip apps, plugins, and shell snapshots for Commit Bot's Codex requests. Turn off to use the CLI's normal feature settings."
+          "description": "Skip apps, plugins, and shell snapshots. Reuse the default Codex process for up to five idle minutes, with a fresh temporary session per request."
         },
         "commitBot.codexReasoningEffort": {
           "type": "string",

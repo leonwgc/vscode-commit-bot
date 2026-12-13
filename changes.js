@@ -47,19 +47,27 @@ async function readUntracked(root, gitPath, signal, patterns) {
   }
   const names = stdout.split('\0').filter(Boolean);
   const nameOnly = filenameMatcher(patterns);
-  const eligible = name => !nameOnly(path.basename(name)) && fileKind(name) !== 'artifact';
-  const ordered = names.filter(name => fileKind(name) !== 'lock').concat(names.filter(name => fileKind(name) === 'lock'));
-  const count = ordered.filter(eligible).length;
+  const sources = [];
+  const locks = [];
+  let count = 0;
+  for (const name of names) {
+    const kind = fileKind(name);
+    const eligible = kind !== 'artifact' && !nameOnly(path.basename(name));
+    if (eligible) count++;
+    const group = kind === 'lock' ? locks : sources;
+    group.push({ name, eligible });
+  }
+  const ordered = sources.concat(locks);
   const share = count ? Math.floor(diffByteLimit / count) : 0;
   let remainder = diffByteLimit - share * count;
   const files = [];
   const revision = createHash('sha256');
 
-  async function preview(name) {
+  async function preview({ name, eligible }) {
     signal?.throwIfAborted();
     // Assign bytes before awaiting I/O so scheduling cannot change the revision.
     let allowance = 0;
-    if (eligible(name)) {
+    if (eligible) {
       allowance = share;
       if (remainder > 0) {
         allowance++;

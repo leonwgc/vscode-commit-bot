@@ -1,5 +1,6 @@
 const { execFileSync } = require('node:child_process');
 const { name, publisher, version } = require('../package.json');
+const { requestRestart } = require('../restart');
 
 const filename = name + '-' + version + '.vsix';
 const expected = publisher + '.' + name + '@' + version;
@@ -21,6 +22,9 @@ try {
     throw new Error('VS Code did not report ' + expected + ' after installation.');
   }
   console.log('Verified ' + expected);
+  const location = runCode(['--locate-extension', publisher + '.' + name], 'pipe').trim();
+  requestRestart(location);
+  console.log('Requested reload in windows running Commit Bot.');
 } catch (error) {
   if (error.code === 'ENOENT') {
     throw new Error('Add the VS Code CLI (code) to PATH, then retry with npm run postpackage.');
