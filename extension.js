@@ -42,11 +42,11 @@ async function timed(log, phase, work) {
   }
 }
 
-async function generate(repository, gitPath, previous, force, log, signal) {
+async function generate(repository, gitPath, previous, force, log, signal, report) {
   const original = repository.inputBox.value;
   const config = generatorConfig(vscode.workspace.getConfiguration('commitBot', repository.rootUri));
   const { patterns } = config;
-  log.appendLine('Reading changes');
+  report('Reading changes');
   const changes = await timed(log, 'Read changes', () =>
     readChanges(repository, gitPath, signal, patterns, scope =>
       log.appendLine('Summarizing ' + scope)));
@@ -67,12 +67,12 @@ async function generate(repository, gitPath, previous, force, log, signal) {
     if (message === original && repository.inputBox.value === original) return;
   } else {
     const providerLabel = { codex: 'Codex', claude: 'Claude', custom: 'the custom CLI' }[config.provider];
-    log.appendLine('Waiting for ' + providerLabel);
+    report('Generating with ' + providerLabel);
     message = await timed(log, 'Generate subject', () => generateMessage(changes, config, signal));
   }
   if (signal.aborted) return;
 
-  log.appendLine('Checking for edits');
+  report('Checking for edits');
   const current = await timed(log, 'Recheck changes', () =>
     readChanges(repository, gitPath, signal, patterns));
   if (signal.aborted) return;
@@ -91,9 +91,27 @@ async function generate(repository, gitPath, previous, force, log, signal) {
 
 function activate(context) {
   const log = vscode.window.createOutputChannel('Commit Bot');
-  context.subscriptions.push(log);
+  const status = vscode.window.createStatusBarItem('commitBot.progress', vscode.StatusBarAlignment.Left, 100);
+  status.name = 'Commit Bot';
+  status.command = 'commitBot.cancel';
+  context.subscriptions.push(log, status);
   const pending = new Map();
   const history = new Map();
+  let showTimer;
+  function updateStatus() {
+    if (!pending.size) {
+      clearTimeout(showTimer);
+      showTimer = undefined;
+      status.hide();
+      return;
+    }
+    const multiple = pending.size > 1;
+    const phase = multiple ? 'Generating in ' + pending.size + ' repositories' : pending.values().next().value.phase;
+    status.text = '$(loading~spin) Commit Bot: ' + phase + '…';
+    status.tooltip = multiple ? 'Click to choose a generation to cancel' : 'Click to cancel generation';
+    // Avoid flashing the status bar for cached subjects and empty repositories.
+    showTimer ??= setTimeout(() => status.show(), 150);
+  }
   let api;
   let restartPending = false;
   function restartWhenIdle() {
@@ -107,7 +125,8 @@ function activate(context) {
     context.subscriptions.push(watchForRestart(context.extensionPath, restartWhenIdle, log));
   }
   context.subscriptions.push({ dispose() {
-    for (const request of pending.values()) request.abort();
+    clearTimeout(showTimer);
+    for (const { request } of pending.values()) request.abort();
     stopServer();
   } });
   async function run(command, source, inputToken) {
@@ -123,7 +142,7 @@ function activate(context) {
           context.subscriptions.push(api.onDidCloseRepository(closed => {
             const key = closed.rootUri.toString();
             history.delete(key);
-            pending.get(key)?.abort();
+            pending.get(key)?.request.abort();
           }));
         }
       }
@@ -132,7 +151,7 @@ function activate(context) {
       if (!repository || inputToken?.isCancellationRequested) return;
       const key = repository.rootUri.toString();
       if (cancelling) {
-        pending.get(key)?.abort();
+        pending.get(key)?.request.abort();
         return;
       }
       if (pending.has(key)) {
@@ -153,10 +172,16 @@ function activate(context) {
       }
       const request = new AbortController();
       const inputCancellation = inputToken?.onCancellationRequested?.(() => request.abort());
-      pending.set(key, request);
+      const entry = { request, phase: '' };
+      pending.set(key, entry);
+      function report(phase) {
+        entry.phase = phase;
+        log.appendLine(phase);
+        updateStatus();
+      }
       try {
         const result = await generate(repository, api.git.path, previous, command === 'commitBot.regenerate',
-          log, request.signal);
+          log, request.signal, report);
         if (result && !request.signal.aborted) history.set(key, result);
       } catch (error) {
         if (!request.signal.aborted) throw error;
@@ -164,6 +189,7 @@ function activate(context) {
         request.abort();
         inputCancellation?.dispose();
         pending.delete(key);
+        updateStatus();
         if (restartPending) restartWhenIdle();
       }
     } catch (error) {

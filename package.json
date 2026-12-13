@@ -2,7 +2,7 @@
   "name": "vscode-commit-bot",
   "displayName": "Commit Bot",
   "description": "Generate commit messages with a local AI CLI using staged changes, or unstaged edits and new files when nothing is staged.",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "publisher": "leonwgc",
   "private": true,
   "scripts": {

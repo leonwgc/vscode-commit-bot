@@ -24,7 +24,9 @@ Each open repository keeps up to four recent subjects in memory. Generating agai
 
 If generation replaced your draft, run **Commit Bot: Restore Previous Draft**. Repeated generation preserves that draft. If you have since edited the generated subject, save your edits elsewhere and clear the box before restoring. Closing the repository or reloading the window clears its history.
 
-Generation runs quietly. Open **Output → Commit Bot** for progress, timing, and skipped requests. Missing settings use the extension defaults. Invalid provider settings and excessive CLI output offer **Open Settings**. Git reads and CLI generation each have a two-minute timeout. **Retry** starts a new request using the current changes in the same repository.
+The status bar shows a spinner and the current step while Commit Bot reads changes, generates the subject, and checks for edits. Click it to cancel. If multiple repositories are generating messages, choose which one to cancel. Fast requests may finish before the spinner appears.
+
+Open **Output → Commit Bot** for progress, timing, and skipped requests. Missing settings use the extension defaults. Invalid provider settings and excessive CLI output offer **Open Settings**. Git reads and CLI generation each have a two-minute timeout. **Retry** starts a new request using the current changes in the same repository.
 
 Run **Commit Bot: Cancel Generation** from the Command Palette to stop an active request. Before filling the box, Commit Bot checks the selected changes and the current message again. If either changed, it keeps your text and logs why it skipped the update.
 
@@ -55,7 +57,7 @@ When source files share a module, Commit Bot suggests it as an optional scope. I
 
 ## Installation
 
-In the VS Code Extensions view, open the **…** menu, choose **Install from VSIX…**, and select `vscode-commit-bot-0.1.16.vsix`. To build and install locally, make sure the VS Code CLI (`code`) is on your PATH and run the following command from the repository root.
+In the VS Code Extensions view, open the **…** menu, choose **Install from VSIX…**, and select `vscode-commit-bot-0.1.17.vsix`. To build and install locally, make sure the VS Code CLI (`code`) is on your PATH and run the following command from the repository root.
 
 ```sh
 npm run package
