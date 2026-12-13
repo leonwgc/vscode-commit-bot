@@ -10,25 +10,27 @@ Open a Git repository in a trusted workspace and run **Commit Bot: Generate Comm
 | --- | --- |
 | Any changes are staged | Only the staged diff. For a partially staged file, this includes only the staged hunks. |
 | Nothing is staged | Unstaged changes to tracked files and new, untracked files that Git’s ignore rules allow. This also works when every change is a new file. |
-| No eligible changes | Commit Bot logs the reason and skips the CLI call. |
+| No eligible changes | Commit Bot logs the reason and skips the model request. |
 
-For example, if you stage a bug fix and leave a new `notes.md` untracked, the subject describes the fix. If you unstage the fix, both changes are eligible. The CLI receives a short file overview and excerpts from the selected files. Source changes take priority over build artifacts. Lockfile excerpts are included for lockfile-only changes or when a dependency manifest also changes.
+For example, if you stage a bug fix and leave a new `notes.md` untracked, the subject describes the fix. If you unstage the fix, both changes are eligible. The CLI receives a short file overview and excerpts from the selected files. Source changes take priority over build artifacts. Excerpts skip duplicate lines and most standalone punctuation, and limit each line to 512 bytes. Lockfile excerpts are included for lockfile-only changes or when a dependency manifest also changes.
 
 Commit Bot pauses generation when Git reports unresolved conflicts. Resolve them and stage the resolved files, then generate again.
 
-New UTF-8 files share a 48 KiB preview budget per scan, with up to eight files read at once. Unreadable new files, symbolic links, and common binary artifacts contribute paths only. The filename rules in `commitBot.untrackedNameOnlyPatterns` also apply to staged and tracked changes, including deletions and both sides of a rename or copy. Matching files such as `.env.local` and `*.pem` contribute paths only. These rules match filenames and cannot detect secrets inside other files.
+New UTF-8 files share a 48 KiB preview budget per scan, with up to eight files read at once. Unreadable new files, symbolic links, and common binary artifacts contribute paths only. The filename rules in `commitBot.untrackedNameOnlyPatterns` also apply to staged and tracked changes, including deletions and both sides of a rename or copy. Matching files such as `.env.local` and `*.pem` contribute paths only. Before sending excerpts to any provider, Commit Bot masks common password, token, and API key assignments, recognizable credentials in URLs and authorization headers, and some token formats. It skips excerpts containing private key markers. Detection is best effort. Use the filename rules for sensitive files, especially if credentials span multiple lines.
 
 ### Reuse a message or restore a draft
 
-Each open repository keeps up to four recent subjects in memory. Generating again with the same selected changes and settings reuses the matching subject, including when switching back to an earlier selection. To request a fresh result, run **Commit Bot: Regenerate Commit Message** from the Command Palette.
+With the default writing instructions and a built-in provider using its default executable, Commit Bot can handle a single unchanged file rename or a simple version-only edit near the top of the root `package.json` locally. For example, it can produce `refactor: rename cache.js to store.js` without sending changes to a model.
+
+Each open repository keeps up to four recent subjects in memory. Generating again with the same selected changes and settings reuses the matching subject, including when switching back to an earlier selection. Staging the same tracked edits can reuse a subject. New files can also match across staging when their entire text and file mode are available. Partial staging that changes the selected content requires a different match. To bypass both the cache and local shortcuts, run **Commit Bot: Regenerate Commit Message** from the Command Palette.
 
 If generation replaced your draft, run **Commit Bot: Restore Previous Draft**. Repeated generation preserves that draft. If you have since edited the generated subject, save your edits elsewhere and clear the box before restoring. Closing the repository or reloading the window clears its history.
 
-The status bar shows a spinner and the current step while Commit Bot reads changes, generates the subject, and checks for edits. Click it to cancel. If multiple repositories are generating messages, choose which one to cancel. Fast requests may finish before the spinner appears.
+The status bar shows a spinner, the current step, and elapsed time while Commit Bot reads changes, generates the subject, and checks for edits. Click it to cancel. If multiple repositories are generating messages, the timer tracks the oldest active request. Click to choose which one to cancel. Fast requests may finish before the spinner appears.
 
 Open **Output → Commit Bot** for progress, timing, and skipped requests. Missing settings use the extension defaults. Invalid provider settings and excessive CLI output offer **Open Settings**. Git reads and CLI generation each have a two-minute timeout. **Retry** starts a new request using the current changes in the same repository.
 
-Run **Commit Bot: Cancel Generation** from the Command Palette to stop an active request. Before filling the box, Commit Bot checks the selected changes and the current message again. If either changed, it keeps your text and logs why it skipped the update.
+Run **Commit Bot: Cancel Generation** from the Command Palette to stop an active request. Before filling the box, Commit Bot checks the selected changes, current message, and generation settings again. If any changed, it keeps your text and logs why it skipped the update.
 
 ### Choose a generator in the commit message box
 
@@ -57,7 +59,7 @@ When source files share a module, Commit Bot suggests it as an optional scope. I
 
 ## Installation
 
-In the VS Code Extensions view, open the **…** menu, choose **Install from VSIX…**, and select `vscode-commit-bot-0.1.17.vsix`. To build and install locally, make sure the VS Code CLI (`code`) is on your PATH and run the following command from the repository root.
+In the VS Code Extensions view, open the **…** menu, choose **Install from VSIX…**, and select `vscode-commit-bot-0.1.18.vsix`. To build and install locally, make sure the VS Code CLI (`code`) is on your PATH and run the following command from the repository root.
 
 ```sh
 npm run package
@@ -67,7 +69,7 @@ After a successful build, the postpackage hook installs and verifies the new VSI
 
 ## CLI settings
 
-With the default Codex executable, lightweight mode reuses one local Codex process for up to five minutes of inactivity. Each request starts a separate ephemeral, read-only session in a fresh temporary directory. Concurrent requests from other repositories use `codex exec`. If the server cannot start, Commit Bot falls back to `codex exec` before sending any changes. Once a request has been submitted, retrying requires an explicit action. Setting a custom executable or disabling lightweight mode selects one process per request.
+With the default Codex executable, lightweight mode starts initializing Codex while Git reads changes and reuses the process for up to five minutes of inactivity. Initialization sends no changes and may run even when a cached or local subject is available. Each request starts a separate ephemeral, read-only session in a fresh temporary directory. Concurrent requests from other repositories use `codex exec`. If the server cannot start, Commit Bot falls back to `codex exec` before sending any changes. Once a request has been submitted, retrying requires an explicit action. Setting a custom executable or disabling lightweight mode selects one process per request.
 
 Commit Bot uses your current Codex CLI session by default. To use your ChatGPT plan, run `codex login status` with that CLI to confirm the sign-in method. On macOS, the extension looks for the CLI bundled with ChatGPT.app first, then uses `codex` from your PATH. For remote workspaces, install the CLI on the workspace host.
 

@@ -13,13 +13,18 @@ function stopServer() {
   server?.stop();
 }
 
+// Initialize the transport while Git runs. No thread or prompt is created here.
+function warmCodexServer(command, flags) {
+  if (!server) server = createServer(command, flags);
+}
+
 // One request owns the process at a time. Other repositories can still run
 // independently via exec. Never replay a prompt once turn/start was sent.
 function runCodexServer(command, flags, prompt, cwd, config, signal) {
   signal?.throwIfAborted();
   if (server?.busy) return;
   if (server && server.command !== command) stopServer();
-  server ??= createServer(command, flags);
+  warmCodexServer(command, flags);
   return server.generate(prompt, cwd, config, signal);
 }
 
@@ -31,7 +36,8 @@ function createServer(command, flags) {
   let sequence = 0;
   let initialized = false;
   let active;
-  let idle;
+  let idle = setTimeout(stop, 5000);
+  idle.unref();
   let buffer = '';
   const instance = { command, generate, stop, get busy() { return !!active; } };
 
@@ -62,6 +68,13 @@ function createServer(command, flags) {
         const event = JSON.parse(line);
         if (event.method && event.id != null) {
           send({ id: event.id, error: { code: -32601, message: 'Unsupported request' } });
+        } else if (!initialized && event.id === 0) {
+          if (event.error) return stop(new Error(event.error.message));
+          initialized = true;
+          send({ method: 'initialized' });
+          clearTimeout(idle);
+          if (active) active.startThread();
+          else waitForRequest();
         } else {
           active?.receive(event);
         }
@@ -78,6 +91,11 @@ function createServer(command, flags) {
 
   function send(message) {
     child.stdin.write(JSON.stringify(message) + '\n');
+  }
+
+  function waitForRequest() {
+    idle = setTimeout(stop, idleMs);
+    idle.unref();
   }
 
   function generate(prompt, cwd, config, signal) {
@@ -113,13 +131,9 @@ function createServer(command, flags) {
       }
 
       function receive({ id, result, error, method, params }) {
-        if (id === requestId) {
+        if (id != null && id === requestId) {
           if (error) return stop(new Error(error.message));
-          if (!initialized) {
-            initialized = true;
-            send({ method: 'initialized' });
-            startThread();
-          } else if (!submitted) {
+          if (!submitted) {
             threadId = result?.thread?.id;
             if (!threadId) return stop();
             clearTimeout(timer);
@@ -140,18 +154,17 @@ function createServer(command, flags) {
         if (params.turn.status !== 'completed') return stop(new Error(params.turn.error?.message || 'Turn failed'));
         request('thread/unsubscribe', { threadId });
         finish();
-        idle = setTimeout(stop, idleMs);
-        idle.unref();
+        waitForRequest();
       }
 
-      active = { receive, fail: finish };
+      active = { receive, fail: finish, startThread };
       signal?.addEventListener('abort', cancel, { once: true });
       if (initialized) startThread();
-      else request('initialize', { clientInfo: { name: 'commit_bot', version } });
     });
   }
 
+  send({ id: 0, method: 'initialize', params: { clientInfo: { name: 'commit_bot', version } } });
   return instance;
 }
 
-module.exports = { runCodexServer, stopServer };
+module.exports = { warmCodexServer, runCodexServer, stopServer };

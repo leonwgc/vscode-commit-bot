@@ -1,8 +1,7 @@
 const vscode = require('vscode');
 const path = require('node:path');
-const { createHash } = require('node:crypto');
-const { generateMessage, generatorConfig } = require('./generator');
-const { readChanges } = require('./changes');
+const { generateMessage, generatorConfig, localSubject, prewarm } = require('./generator');
+const { readChanges, changeFingerprint } = require('./changes');
 const { stopServer } = require('./codex-server');
 const { watchForRestart } = require('./restart');
 
@@ -47,6 +46,7 @@ async function generate(repository, gitPath, previous, force, log, signal, repor
   const config = generatorConfig(vscode.workspace.getConfiguration('commitBot', repository.rootUri));
   const { patterns } = config;
   report('Reading changes');
+  prewarm(config);
   const changes = await timed(log, 'Read changes', () =>
     readChanges(repository, gitPath, signal, patterns, scope =>
       log.appendLine('Summarizing ' + scope)));
@@ -56,15 +56,15 @@ async function generate(repository, gitPath, previous, force, log, signal, repor
     return;
   }
 
-  const fingerprint = createHash('sha256')
-    .update(JSON.stringify([changes.scope, changes.revision, config]))
-    .update(changes.patch).digest('hex');
-  let message;
+  const fingerprint = changeFingerprint(changes, config);
   const subjects = previous?.subjects ?? new Map();
-  if (!force && subjects.has(fingerprint)) {
-    message = subjects.get(fingerprint);
+  const cached = force ? undefined : subjects.get(fingerprint);
+  let message = force ? undefined : cached ?? localSubject(changes, config);
+  if (cached) {
     log.appendLine('Reused a cached subject.');
     if (message === original && repository.inputBox.value === original) return;
+  } else if (message) {
+    log.appendLine('Generated a subject locally.');
   } else {
     const providerLabel = { codex: 'Codex', claude: 'Claude', custom: 'the custom CLI' }[config.provider];
     report('Generating with ' + providerLabel);
@@ -76,6 +76,11 @@ async function generate(repository, gitPath, previous, force, log, signal, repor
   const current = await timed(log, 'Recheck changes', () =>
     readChanges(repository, gitPath, signal, patterns));
   if (signal.aborted) return;
+  const currentConfig = generatorConfig(vscode.workspace.getConfiguration('commitBot', repository.rootUri));
+  if (JSON.stringify(config) !== JSON.stringify(currentConfig)) {
+    log.appendLine('Settings changed during generation. Generate a new message to try again.');
+    return;
+  }
   if (changes.scope !== current.scope || changes.patch !== current.patch ||
       changes.revision !== current.revision || repository.inputBox.value !== original) {
     log.appendLine('The changes or commit message changed during generation. Generate a new message to try again.');
@@ -98,19 +103,30 @@ function activate(context) {
   const pending = new Map();
   const history = new Map();
   let showTimer;
+  let clock;
+  function renderStatus() {
+    const first = pending.values().next().value;
+    if (!first) return;
+    const phase = pending.size > 1 ? 'Generating in ' + pending.size + ' repositories' : first.phase;
+    const seconds = ((performance.now() - first.started) / 1000).toFixed(1);
+    status.text = '$(loading~spin) Commit Bot: ' + phase + '… ' + seconds + 's';
+  }
   function updateStatus() {
     if (!pending.size) {
       clearTimeout(showTimer);
+      clearInterval(clock);
       showTimer = undefined;
       status.hide();
       return;
     }
-    const multiple = pending.size > 1;
-    const phase = multiple ? 'Generating in ' + pending.size + ' repositories' : pending.values().next().value.phase;
-    status.text = '$(loading~spin) Commit Bot: ' + phase + '…';
-    status.tooltip = multiple ? 'Click to choose a generation to cancel' : 'Click to cancel generation';
+    renderStatus();
+    status.tooltip = pending.size > 1 ? 'Click to choose a generation to cancel' : 'Click to cancel generation';
     // Avoid flashing the status bar for cached subjects and empty repositories.
-    showTimer ??= setTimeout(() => status.show(), 150);
+    showTimer ??= setTimeout(() => {
+      renderStatus();
+      status.show();
+      clock = setInterval(renderStatus, 250);
+    }, 150);
   }
   let api;
   let restartPending = false;
@@ -126,6 +142,7 @@ function activate(context) {
   }
   context.subscriptions.push({ dispose() {
     clearTimeout(showTimer);
+    clearInterval(clock);
     for (const { request } of pending.values()) request.abort();
     stopServer();
   } });
@@ -172,7 +189,7 @@ function activate(context) {
       }
       const request = new AbortController();
       const inputCancellation = inputToken?.onCancellationRequested?.(() => request.abort());
-      const entry = { request, phase: '' };
+      const entry = { request, phase: '', started: performance.now() };
       pending.set(key, entry);
       function report(phase) {
         entry.phase = phase;

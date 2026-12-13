@@ -4,7 +4,7 @@ const { constants } = require('node:fs');
 const { lstat, open } = require('node:fs/promises');
 const path = require('node:path');
 const { promisify } = require('node:util');
-const { diffByteLimit, fileKind, filenameMatcher } = require('./diff-summary');
+const { diffByteLimit, fileKind, filenameMatcher, gitPath } = require('./diff-summary');
 
 const runGit = promisify(execFile);
 const conflictMessage = 'Resolve Git conflicts and stage the resolved files before generating a commit message.';
@@ -77,17 +77,21 @@ async function readUntracked(root, gitPath, signal, patterns) {
     const file = path.join(root, name);
     let stamp = 'unreadable';
     let content = '';
+    let mode;
     try {
       const stat = await lstat(file, { bigint: true });
       stamp = stat.size + ':' + stat.ctimeNs;
       if (stat.isFile() && stat.size && allowance) {
         content = await readPreview(file, stat.size, Math.min(allowance, Number(stat.size)));
+        if (BigInt(Buffer.byteLength(content)) === stat.size) {
+          mode = stat.mode & 0o100n ? '100755' : '100644';
+        }
       }
     } catch (error) {
       if (error.code === 'ENOENT' || error.code === 'ENOTDIR' || error.code === 'ESTALE') return;
       if (!['EACCES', 'EPERM', 'ELOOP', 'EISDIR', 'EIO', 'EBUSY', 'ENXIO', 'ERR_ENCODING_INVALID_ENCODED_DATA'].includes(error.code)) throw error;
     }
-    return { name, stamp, content };
+    return { name, stamp, content, mode };
   }
 
   const batchSize = 8;
@@ -95,12 +99,38 @@ async function readUntracked(root, gitPath, signal, patterns) {
     const batch = await Promise.all(ordered.slice(i, i + batchSize).map(preview));
     for (const entry of batch) {
       if (!entry) continue;
-      const { name, stamp, content } = entry;
-      files.push({ name, label: 'new ' + name, content });
+      const { name, stamp, content, mode } = entry;
+      files.push({ name, label: 'new ' + name, content, mode });
       revision.update(JSON.stringify([name, stamp, content]));
     }
   }
   return { files, revision: revision.digest('hex') };
+}
+
+// Match complete new text files across git add. Keep opaque or partial previews
+// tied to their original revision and never use the shortened prompt as a key.
+function changeFingerprint({ patch, files, revision }, config) {
+  const hash = createHash('sha256').update(JSON.stringify(config)).update('\0');
+  if (files.length && (patch.length > 4 * diffByteLimit || files.some(file => !file.mode))) {
+    return hash.update('preview\0').update(revision).update(patch).digest('hex');
+  }
+  if (!files.length && (!/^new file mode /m.test(patch) || patch.length > 4 * diffByteLimit)) {
+    return hash.update('diff\0').update(patch).digest('hex');
+  }
+  const additions = files.map(file => JSON.stringify([file.name, file.mode, file.content]));
+  for (const section of patch.split(/(?=^diff --git )/m)) {
+    const added = /^diff --git [^\n]+\nnew file mode (100644|100755)\nindex 0+\.\.[0-9a-f]+\n--- \/dev\/null\n\+\+\+ ([^\n\t]+)\t?\n@@ -0,0 \+1(?:,\d+)? @@\n/.exec(section);
+    if (added && section.length <= 2 * diffByteLimit + 8192) {
+      const body = section.slice(added[0].length).replace(/\n\\ No newline at end of file\n?$/, '');
+      if (body.startsWith('+') && !/\n[^+]/.test(body)) {
+        const name = gitPath(added[2]).replace(/^b\//, '');
+        additions.push(JSON.stringify([name, added[1], body.slice(1).replace(/\n\+/g, '\n')]));
+        continue;
+      }
+    }
+    hash.update(section);
+  }
+  return hash.update('\0').update(JSON.stringify(additions.sort())).digest('hex');
 }
 
 // The VS Code Git API has no cancellation parameter. Stop waiting for a late
@@ -143,4 +173,4 @@ async function readChanges(repository, gitPath, signal, patterns, onScope) {
   return { scope: 'Unstaged changes and new files', patch, ...untracked };
 }
 
-module.exports = { readChanges };
+module.exports = { readChanges, changeFingerprint };

@@ -90,19 +90,39 @@ function clip(text, bytes) {
   return new TextDecoder().decode(prefix.subarray(0, bytes), { stream: prefix.length > bytes });
 }
 
+// Mask before clipping so a long value cannot leak through a partial excerpt.
+function redact(line) {
+  return line
+    .replace(/((?:password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|authorization)["']?\s*(?::|=(?!=))\s*).+$/i, '$1[REDACTED]')
+    .replace(/(--(?:password|token|api-key|secret)\s+).+$/i, '$1[REDACTED]')
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [REDACTED]')
+    .replace(/(:\/\/)[^/\s@]+@/g, '$1[REDACTED]@')
+    .replace(/\b(?:sk-(?:proj-)?[\w-]{16,}|gh[pousr]_[\w]{20,}|github_pat_[\w]{20,}|AKIA[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\.[\w-]+)/g, '[REDACTED]');
+}
+
 function takeLines(text, pattern, bytes, lines) {
   const result = [];
+  const seen = new Set();
+  let fallback = '';
   for (const match of text.matchAll(pattern)) {
-    const line = clip(match[0], bytes);
+    const raw = match[0].trimEnd();
+    if (/^[+-]?\s*[{}()\[\],;]*$/.test(raw)) {
+      if (!fallback) fallback = clip(raw, Math.min(bytes, 512));
+      continue;
+    }
+    const line = clip(redact(raw), Math.min(bytes, 512));
     if (!line) break;
+    if (seen.has(line)) continue;
+    seen.add(line);
     result.push(line);
     bytes -= Buffer.byteLength(line) + 1;
     if (result.length >= lines || bytes <= 0) break;
   }
-  return result.join('\n');
+  return result.length ? result.join('\n') : fallback;
 }
 
 function excerpt(file, bytes, lines) {
+  if (/-----(?:BEGIN|END) [A-Z0-9 ]*PRIVATE KEY-----/.test(file.content)) return '';
   if (!file.tracked) return takeLines(file.content, /[^\n]+/g, bytes, lines);
   const added = /^\+/m.test(file.content);
   if (!added) return takeLines(file.content, /^-[^\n]*/gm, bytes, lines);
@@ -118,10 +138,11 @@ function summarizeChanges(changes, maxLines, patterns) {
   const kinds = { source: [], lock: [], artifact: [] };
   for (const file of files) kinds[fileKind(file.name)].push(file);
   const ordered = kinds.source.concat(kinds.lock, kinds.artifact);
-  const overview = ordered.slice(0, 24).map(file => JSON.stringify(file.label)).join(', ');
+  const overview = ordered.slice(0, 24).map(file => JSON.stringify(redact(file.label))).join(', ');
   const suffix = files.length > 24 ? ' (+' + (files.length - 24) + ' more)' : '';
   const scope = sharedScope(kinds.source);
-  const parts = [changes.scope + (scope ? ' (optional scope: ' + scope + ')' : '') + ' (' + files.length + ' files): ' + clip(overview, 4096) + suffix];
+  const hint = scope && redact(scope) === scope ? ' (optional scope: ' + scope + ')' : '';
+  const parts = [changes.scope + hint + ' (' + files.length + ' files): ' + clip(overview, 4096) + suffix];
   let bytes = diffByteLimit - Buffer.byteLength(parts[0]);
   let lines = (maxLines || Infinity) - 1;
   const source = kinds.source.filter(file => file.content);
@@ -132,7 +153,7 @@ function summarizeChanges(changes, maxLines, patterns) {
   for (let i = 0; i < count; i++) {
     const slots = count - i;
     const allowance = Math.floor(bytes / slots);
-    const heading = clip(JSON.stringify(candidates[i].name), Math.min(512, Math.floor(allowance / 2)));
+    const heading = clip(JSON.stringify(redact(candidates[i].name)), Math.min(512, Math.floor(allowance / 2)));
     const body = excerpt(candidates[i], allowance - Buffer.byteLength(heading) - 3, Math.floor(lines / slots));
     if (!body) continue;
     parts.push(heading + ': ' + body);
@@ -142,4 +163,4 @@ function summarizeChanges(changes, maxLines, patterns) {
   return parts.join('\n');
 }
 
-module.exports = { diffByteLimit, fileKind, filenameMatcher, summarizeChanges };
+module.exports = { diffByteLimit, fileKind, filenameMatcher, gitPath, summarizeChanges };
