@@ -71,7 +71,7 @@ function trackedFiles(patch, nameOnly) {
   });
 }
 
-function sharedScope(files) {
+function sharedScope(files, style) {
   const modules = files.map(file => {
     const parts = file.name.split('/');
     parts.pop();
@@ -79,7 +79,11 @@ function sharedScope(files) {
     return parts[0];
   });
   const first = modules[0];
-  return first && /^[a-z][a-z0-9-]{0,23}$/.test(first) && modules.every(name => name === first) ? first : '';
+  if (first && /^[a-z][a-z0-9-]{0,23}$/.test(first) && modules.every(name => name === first)) {
+    return style?.scopes.find(scope => scope.toLowerCase() === first) || first;
+  }
+  return style?.scopes.find(scope => files.length && files.every(file =>
+    file.name.toLowerCase().split(/[/.]/).includes(scope.toLowerCase()))) || '';
 }
 
 // Fit complete UTF-8 characters without encoding an entire large hunk.
@@ -133,28 +137,49 @@ function excerpt(file, bytes, lines) {
   return [before, after].filter(Boolean).join('\n');
 }
 
-function summarizeChanges(changes, maxLines, patterns) {
+function supportingFile(name) {
+  return /(?:^|\/)(?:docs?|tests?|__tests__|dist|build|coverage)\//i.test(name) ||
+    /(?:^|\/)(?:readme|changelog|license|package\.json|tsconfig\.json)(?:\.|$)|\.(?:mdx?|rst|map|snap)$|\.(?:test|spec|config|min|generated)\./i.test(name);
+}
+
+function summarizeChanges(changes, maxLines, patterns, style) {
   const files = trackedFiles(changes.patch, filenameMatcher(patterns)).concat(changes.files);
-  const kinds = { source: [], lock: [], artifact: [] };
-  for (const file of files) kinds[fileKind(file.name)].push(file);
-  const ordered = kinds.source.concat(kinds.lock, kinds.artifact);
+  const kinds = { source: [], supporting: [], lock: [], artifact: [] };
+  for (const file of files) {
+    const kind = fileKind(file.name);
+    kinds[kind === 'source' && supportingFile(file.name) ? 'supporting' : kind].push(file);
+  }
+  const source = kinds.source.concat(kinds.supporting).filter(file => file.content);
+  const ordered = kinds.source.concat(kinds.supporting, kinds.lock, kinds.artifact);
   const overview = ordered.slice(0, 24).map(file => JSON.stringify(redact(file.label))).join(', ');
   const suffix = files.length > 24 ? ' (+' + (files.length - 24) + ' more)' : '';
-  const scope = sharedScope(kinds.source);
+  const scope = sharedScope(kinds.source.length ? kinds.source : kinds.supporting, style);
   const hint = scope && redact(scope) === scope ? ' (optional scope: ' + scope + ')' : '';
   const parts = [changes.scope + hint + ' (' + files.length + ' files): ' + clip(overview, 4096) + suffix];
-  let bytes = diffByteLimit - Buffer.byteLength(parts[0]);
-  let lines = (maxLines || Infinity) - 1;
-  const source = kinds.source.filter(file => file.content);
   const includeLocks = !source.length || source.some(file =>
     /(?:^|\/)(?:package\.json|Cargo\.toml|pyproject\.toml|Gemfile|composer\.json)$/i.test(file.name));
   const candidates = includeLocks ? source.concat(kinds.lock.filter(file => file.content)) : source;
+  // A few localized edits need less context than a change spanning many hunks.
+  let complexity = candidates.length;
+  for (const file of candidates) {
+    if (complexity >= 12) break;
+    if (!file.tracked) continue;
+    for (const hunk of file.content.matchAll(/^@@ /gm)) {
+      if (++complexity >= 12) break;
+    }
+  }
+  let bytes = Math.min(diffByteLimit, (8 + 4 * complexity) * 1024) - Buffer.byteLength(parts[0]);
+  let lines = maxLines ? Math.min(maxLines, 48 + 24 * complexity) - 1 : Infinity;
   const count = Math.min(candidates.length, lines, Math.floor(bytes / 96));
+  const core = Math.min(count, kinds.source.filter(file => file.content).length);
   for (let i = 0; i < count; i++) {
-    const slots = count - i;
-    const allowance = Math.floor(bytes / slots);
+    const slots = count - i + 2 * Math.max(0, core - i);
+    const weight = i < core ? 3 : 1;
+    const remaining = count - i;
+    const allowance = 96 + Math.floor((bytes - 96 * remaining) * weight / slots);
     const heading = clip(JSON.stringify(redact(candidates[i].name)), Math.min(512, Math.floor(allowance / 2)));
-    const body = excerpt(candidates[i], allowance - Buffer.byteLength(heading) - 3, Math.floor(lines / slots));
+    const lineShare = 1 + Math.floor((lines - remaining) * weight / slots);
+    const body = excerpt(candidates[i], allowance - Buffer.byteLength(heading) - 3, lineShare);
     if (!body) continue;
     parts.push(heading + ': ' + body);
     bytes -= Buffer.byteLength(heading) + Buffer.byteLength(body) + 3;

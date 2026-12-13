@@ -8,6 +8,8 @@ const { diffByteLimit, fileKind, filenameMatcher, gitPath } = require('./diff-su
 
 const runGit = promisify(execFile);
 const conflictMessage = 'Resolve Git conflicts and stage the resolved files before generating a commit message.';
+const largeDiff = 'The diff exceeds 8 MiB. Stage a smaller set of changes and try again.';
+const largeList = 'The untracked file list is too large. Stage the intended changes or update your Git ignore rules.';
 
 async function readPreview(file, size, allowance) {
   const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -28,24 +30,28 @@ async function readPreview(file, size, allowance) {
   }
 }
 
-async function readUntracked(root, gitPath, signal, patterns) {
-  let stdout;
+async function gitOutput(root, gitPath, args, signal, limit, tooLarge) {
   try {
-    ({ stdout } = await runGit(gitPath, ['ls-files', '--others', '--exclude-standard', '-z'], {
-      cwd: root, signal, windowsHide: true, timeout: 120000, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024
-    }));
+    const { stdout } = await runGit(gitPath, args, {
+      cwd: root, signal, windowsHide: true, timeout: 120000, killSignal: 'SIGKILL', maxBuffer: limit
+    });
+    return stdout;
   } catch (error) {
     signal?.throwIfAborted();
     if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
       throw new Error('Cannot run Git in this repository. Check the repository location and Git installation.');
     }
-    if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
-      throw new Error('The untracked file list is too large. Stage the intended changes or update your Git ignore rules.');
-    }
-    if (error.killed) throw new Error('Git timed out while listing untracked files. Retry when the repository is ready.');
-    throw error;
+    if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') throw new Error(tooLarge);
+    if (error.killed) throw new Error('Git timed out while reading changes. Retry when the repository is ready.');
+    throw new Error('Git could not read changes. Check the repository and try again.');
   }
-  const names = stdout.split('\0').filter(Boolean);
+}
+
+async function readUntracked(root, gitPath, signal, patterns) {
+  const stdout = await gitOutput(root, gitPath, ['ls-files', '--others', '--exclude-standard', '-z'],
+    signal, 16 * 1024 * 1024, largeList);
+  const names = stdout.split('\0', 10001).filter(Boolean);
+  if (names.length > 10000) throw new Error(largeList);
   const nameOnly = filenameMatcher(patterns);
   const sources = [];
   const locks = [];
@@ -133,34 +139,41 @@ function changeFingerprint({ patch, files, revision }, config) {
   return hash.update('\0').update(JSON.stringify(additions.sort())).digest('hex');
 }
 
-// The VS Code Git API has no cancellation parameter. Stop waiting for a late
-// result so a cancelled request cannot hold the repository or reach the CLI.
-async function readDiff(repository, staged, signal) {
-  signal?.throwIfAborted();
-  let timer;
-  let onAbort;
+// A repository without a filesystem root can only provide its own API diff.
+async function apiDiff(repository, staged, signal) {
+  const timeout = AbortSignal.timeout(120000);
+  const stop = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  let cancel;
   try {
     const interrupted = new Promise((_, reject) => {
-      onAbort = () => reject(signal.reason);
-      signal?.addEventListener('abort', onAbort, { once: true });
-      timer = setTimeout(() => reject(new Error('Git timed out while reading changes. Retry when the repository is ready.')), 120000);
+      cancel = () => reject(stop.reason);
+      stop.addEventListener('abort', cancel, { once: true });
     });
-    const patch = await Promise.race([repository.diff(staged), interrupted]);
-    if (/^(?:\* Unmerged path |diff --(?:cc|combined) )/m.test(patch)) {
-      throw new Error(conflictMessage);
-    }
-    return patch;
+    return await Promise.race([repository.diff(staged), interrupted]);
   } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', onAbort);
+    stop.removeEventListener('abort', cancel);
   }
+}
+
+// Use the workspace Git executable to bound output before buffering the full diff.
+async function readDiff(repository, gitPath, staged, signal) {
+  signal?.throwIfAborted();
+  const args = ['diff', ...(staged ? ['--cached'] : []), '--no-color', '--no-ext-diff',
+    '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', '--'];
+  const root = repository.rootUri?.fsPath;
+  const patch = root ? await gitOutput(root, gitPath, args, signal, 8 * 1024 * 1024, largeDiff)
+    : await apiDiff(repository, staged, signal);
+  if (/^(?:\* Unmerged path |diff --(?:cc|combined) )/m.test(patch)) {
+    throw new Error(conflictMessage);
+  }
+  return patch;
 }
 
 async function readChanges(repository, gitPath, signal, patterns, onScope) {
   if (repository.state?.mergeChanges?.length) {
     throw new Error(conflictMessage);
   }
-  const staged = await readDiff(repository, true, signal);
+  const staged = await readDiff(repository, gitPath, true, signal);
   signal?.throwIfAborted();
   if (staged) {
     onScope?.('staged changes');
@@ -168,9 +181,32 @@ async function readChanges(repository, gitPath, signal, patterns, onScope) {
   }
   onScope?.('unstaged changes and new files');
   const [patch, untracked] = await Promise.all([
-    readDiff(repository, false, signal), readUntracked(repository.rootUri.fsPath, gitPath, signal, patterns)
+    readDiff(repository, gitPath, false, signal), readUntracked(repository.rootUri.fsPath, gitPath, signal, patterns)
   ]);
   return { scope: 'Unstaged changes and new files', patch, ...untracked };
 }
 
-module.exports = { readChanges, changeFingerprint };
+async function projectStyle(root, gitPath, signal) {
+  if (!root) return;
+  try {
+    const { stdout } = await runGit(gitPath, ['log', '-24', '--no-merges', '--no-show-signature', '--format=%s'], {
+      cwd: root, signal, windowsHide: true, timeout: 350, killSignal: 'SIGKILL', maxBuffer: 16384
+    });
+    const subjects = stdout.split('\n').map(line => /^[a-z]+(?:\(([a-z0-9-]{1,24})\))?!?: .+$/i.exec(line)).filter(Boolean);
+    if (subjects.length < 4) return;
+    const lengths = subjects.map(match => Array.from(match[0]).length).sort((a, b) => a - b);
+    const scoped = subjects.filter(match => match[1]);
+    const counts = new Map();
+    for (const [, scope] of scoped) counts.set(scope, (counts.get(scope) || 0) + 1);
+    return {
+      target: Math.min(50, Math.max(32, lengths[Math.floor(lengths.length / 2)])),
+      preferScope: scoped.length * 2 >= subjects.length,
+      scopes: [...counts].filter(([, count]) => count >= 2).map(([scope]) => scope)
+    };
+  } catch {
+    signal?.throwIfAborted();
+    // New repositories and slow or unavailable history use the default style.
+  }
+}
+
+module.exports = { readChanges, changeFingerprint, projectStyle };

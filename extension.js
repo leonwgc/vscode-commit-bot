@@ -1,7 +1,7 @@
 const vscode = require('vscode');
 const path = require('node:path');
-const { generateMessage, generatorConfig, localSubject, prewarm } = require('./generator');
-const { readChanges, changeFingerprint } = require('./changes');
+const { generateMessage, generatorConfig, localSubject, prewarm, usesDefaultInstructions } = require('./generator');
+const { readChanges, changeFingerprint, projectStyle } = require('./changes');
 const { stopServer } = require('./codex-server');
 const { watchForRestart } = require('./restart');
 
@@ -41,7 +41,53 @@ async function timed(log, phase, work) {
   }
 }
 
-async function generate(repository, gitPath, previous, force, log, signal, report) {
+function sameSelection(a, b) {
+  return a.scope === b.scope && a.patch === b.patch && a.revision === b.revision;
+}
+
+// Git may refresh for unrelated edits. Confirm the selected content changed
+// before stopping a model request, and always validate again before writing.
+function watchSelection(repository, gitPath, patterns, changes, request, log) {
+  const probe = new AbortController();
+  let timer;
+  let checking = false;
+  let dirty = false;
+  function schedule() {
+    dirty = true;
+    if (!timer && !checking && !probe.signal.aborted) timer = setTimeout(check, 250);
+  }
+  async function check() {
+    timer = undefined;
+    checking = true;
+    dirty = false;
+    try {
+      const current = await readChanges(repository, gitPath, probe.signal, patterns);
+      if (!probe.signal.aborted && !sameSelection(changes, current)) {
+        log.appendLine('Stopped generation because the selected files or edits changed. Kept the draft.');
+        request.abort();
+      }
+    } catch {
+      // A transient read failure is not evidence of an edit.
+    } finally {
+      checking = false;
+      if (dirty) schedule();
+    }
+  }
+  const git = repository.state.onDidChange(schedule);
+  const saved = vscode.workspace.onDidSaveTextDocument(document => {
+    const relative = path.relative(repository.rootUri.fsPath, document.uri.fsPath);
+    if (!relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)) schedule();
+  });
+  return () => {
+    clearTimeout(timer);
+    probe.abort();
+    git.dispose();
+    saved.dispose();
+  };
+}
+
+async function generate(repository, gitPath, previous, force, log, request, report) {
+  const { signal } = request;
   const original = repository.inputBox.value;
   const config = generatorConfig(vscode.workspace.getConfiguration('commitBot', repository.rootUri));
   const { patterns } = config;
@@ -68,7 +114,14 @@ async function generate(repository, gitPath, previous, force, log, signal, repor
   } else {
     const providerLabel = { codex: 'Codex', claude: 'Claude', custom: 'the custom CLI' }[config.provider];
     report('Generating with ' + providerLabel);
-    message = await timed(log, 'Generate subject', () => generateMessage(changes, config, signal));
+    const stopWatching = watchSelection(repository, gitPath, patterns, changes, request, log);
+    try {
+      const style = usesDefaultInstructions(config)
+        ? await projectStyle(repository.rootUri.fsPath, gitPath, signal) : undefined;
+      message = await timed(log, 'Generate subject', () => generateMessage(changes, config, signal, style));
+    } finally {
+      stopWatching();
+    }
   }
   if (signal.aborted) return;
 
@@ -81,8 +134,7 @@ async function generate(repository, gitPath, previous, force, log, signal, repor
     log.appendLine('Settings changed during generation. Generate a new message to try again.');
     return;
   }
-  if (changes.scope !== current.scope || changes.patch !== current.patch ||
-      changes.revision !== current.revision || repository.inputBox.value !== original) {
+  if (!sameSelection(changes, current) || repository.inputBox.value !== original) {
     log.appendLine('The changes or commit message changed during generation. Generate a new message to try again.');
     return;
   }
@@ -167,7 +219,7 @@ function activate(context) {
       repository = await chooseRepository(api, source, log, cancelling ? pending : undefined);
       if (!repository || inputToken?.isCancellationRequested) return;
       const key = repository.rootUri.toString();
-      if (cancelling) {
+      if (cancelling || (command === 'commitBot.generate' && pending.has(key))) {
         pending.get(key)?.request.abort();
         return;
       }
@@ -198,7 +250,7 @@ function activate(context) {
       }
       try {
         const result = await generate(repository, api.git.path, previous, command === 'commitBot.regenerate',
-          log, request.signal, report);
+          log, request, report);
         if (result && !request.signal.aborted) history.set(key, result);
       } catch (error) {
         if (!request.signal.aborted) throw error;

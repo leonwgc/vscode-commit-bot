@@ -2,7 +2,7 @@
   "name": "vscode-commit-bot",
   "displayName": "Commit Bot",
   "description": "Generate commit messages with a local AI CLI using staged changes, or unstaged edits and new files when nothing is staged.",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "publisher": "leonwgc",
   "private": true,
   "scripts": {
@@ -101,7 +101,7 @@
           "type": "integer",
           "minimum": 0,
           "default": 300,
-          "description": "Maximum number of lines to send from the selected diff. Set to 0 to use only the 48 KiB size limit."
+          "description": "Maximum diff lines. Smaller changes use fewer lines and bytes. Set to 0 to use only the adaptive byte limit (up to 48 KiB)."
         }
       }
     }
