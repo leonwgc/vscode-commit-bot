@@ -26,6 +26,8 @@ function generatorConfig(settings) {
   }
   const provider = get('provider');
   if (!properties['commitBot.provider'].enum.includes(provider)) invalid('provider');
+  const codexLightweight = get('codexLightweight');
+  if (provider === 'codex' && typeof codexLightweight !== 'boolean') invalid('codexLightweight');
   const effort = get('codexReasoningEffort');
   if (provider === 'codex' && !properties['commitBot.codexReasoningEffort'].enum.includes(effort)) {
     invalid('codexReasoningEffort');
@@ -42,7 +44,10 @@ function generatorConfig(settings) {
   const customArgs = get('customArgs');
   if (provider === 'custom' && !(Array.isArray(customArgs) && customArgs.every(arg =>
     typeof arg === 'string' && !arg.includes('\0')))) invalid('customArgs');
-  return { provider, effort, patterns, command: command.trim(), model: model.trim(), instructions, maxDiffLines, customArgs };
+  return {
+    provider, effort, codexLightweight, patterns, command: command.trim(), model: model.trim(),
+    instructions, maxDiffLines, customArgs
+  };
 }
 
 function cliFailure(error, stderr) {
@@ -79,8 +84,15 @@ function cliInvocation(config) {
   const macBinary = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
   const defaultCodex = process.platform === 'darwin' && existsSync(macBinary) ? macBinary : 'codex';
   const effortArgs = config.effort === 'low' ? ['-c', 'model_reasoning_effort="low"'] : [];
+  // The prompt already contains the selected changes. Only override this CLI process.
+  const lightweightArgs = config.codexLightweight ? [
+    '-c', 'features.apps=false',
+    '-c', 'features.plugins=false',
+    '-c', 'features.shell_snapshot=false'
+  ] : [];
   return [command || defaultCodex, [
-    'exec', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'read-only', ...modelArgs, ...effortArgs, '-'
+    'exec', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'read-only',
+    ...modelArgs, ...effortArgs, ...lightweightArgs, '-'
   ]];
 }
 

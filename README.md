@@ -55,7 +55,7 @@ When source files share a module, Commit Bot suggests it as an optional scope. I
 
 ## Installation
 
-In the VS Code Extensions view, open the **…** menu, choose **Install from VSIX…**, and select `vscode-commit-bot-0.1.14.vsix`. To build and install locally, make sure the VS Code CLI (`code`) is on your PATH and run the following command from the repository root.
+In the VS Code Extensions view, open the **…** menu, choose **Install from VSIX…**, and select `vscode-commit-bot-0.1.15.vsix`. To build and install locally, make sure the VS Code CLI (`code`) is on your PATH and run the following command from the repository root.
 
 ```sh
 npm run package
@@ -72,6 +72,7 @@ Commit Bot uses your current Codex CLI session by default. To use your ChatGPT p
 | `commitBot.command` | Set the CLI executable name or absolute path. |
 | `commitBot.provider` | Choose `codex` (default), `claude`, or `custom`. |
 | `commitBot.model` | Select the Codex or Claude model. Leave empty to use the CLI default. |
+| `commitBot.codexLightweight` | Speed up Codex requests by skipping apps, plugins, and shell snapshots for this invocation. Turn this off if you rely on plugin hooks or need the CLI's usual feature settings. |
 | `commitBot.codexReasoningEffort` | Use `low` for Codex generation by default. Select `default` to inherit the CLI setting, including for models without low-effort support. |
 | `commitBot.instructions` | Customize the language and style of generated subjects. |
 | `commitBot.untrackedNameOnlyPatterns` | List filenames to show by path only across all Git states. Patterns replace the defaults, match case-insensitively in any directory, and support `*`. |
